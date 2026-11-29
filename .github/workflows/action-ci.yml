@@ -28,13 +28,39 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22.23.4'
+      # The admin e2e (tests/e2e/admin.e2e.test.ts) scans with gitleaks: two projects at once, and the
+      # CLI run + dashboard on the same store (docs/specs/admin-ui-min.md §8.2). Same version and
+      # checksum as .github/actions/scan/action.yml, into $RUNNER_TEMP (no sudo).
+      - name: install gitleaks (hash-pinned) for the admin e2e
+        shell: bash
+        env:
+          GITLEAKS_VERSION: '8.24.3'
+          GITLEAKS_SHA256: 9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c
+        run: |
+          set -euo pipefail
+          BIN="$RUNNER_TEMP/e2e-bin"
+          mkdir -p "$BIN"
+          DL="$(mktemp -d)"
+          cd "$DL"
+          curl -fsSL --connect-timeout 30 --retry 5 --retry-delay 10 --retry-all-errors -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          install -m 0755 gitleaks "$BIN/"
+          echo "$BIN" >> "$GITHUB_PATH"
       - name: unit tests + typecheck
         shell: bash
         run: |
           set -euo pipefail
           npm ci
+          # GitHub-hosted runners have docker compose: there the compose check of the admin service
+          # (tests/unit/admin-compose.test.ts) must also run `docker compose config`, not skip it.
+          if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then export SECPATROL_REQUIRE_COMPOSE=1; fi
+          # gitleaks was installed above: the admin e2e scans must run here, never skip.
+          export SECPATROL_REQUIRE_GITLEAKS=1
           npx vitest run
-          npx tsc -p tsconfig.json --noEmit
+          # Both tsconfig files: the sources and the browser tests (tsconfig.browser.json).
+          npm run typecheck
       # ADR-0008: the dashboard page in a real browser (chromium via the pinned playwright
       # devDependency): no network request, no console error, 5,000 findings drawn and filtered within
       # 1 second, 50,000 still open (times printed for the ADR). No secrets, read-only token.
@@ -53,7 +79,8 @@ jobs:
           else
             npx playwright install chromium
           fi
-          npx vitest run -c vitest.browser.config.ts
+          # The admin browser test needs docker; it has its own job (admin-browser) below.
+          npx vitest run -c vitest.browser.config.ts tests/browser/dashboard.browser.ts
       # 回帰の test: scan action の dotvault モードは、呼び出し側の
       # workspace に project-config.json が無くても `dotvault run -p <project> -E <env>` が動く版で無いと
       # VALIDATION_ERROR で落ちる (0.16.0 より古い版はそうなる・0.16.0 以上は -p/-E だけで認証の段へ進む)。
@@ -99,6 +126,62 @@ jobs:
             echo "::error::expected AUTH_REQUIRED (exit 3) without a token, got exit $RC"; exit 1
           fi
           echo "ok: reached the auth stage without project-config.json (exit $RC)"
+
+  # docs/specs/admin-ui-min.md §8.2 / m25: the admin UI from a fresh clone in chromium against the real
+  # container (`docker compose up -d --build admin`): setup → login → wizard → gitleaks scan → project page →
+  # sign out, in en and ja, plus the 127.0.0.1-only publish. Same runner choice as the other jobs (a
+  # GitHub-hosted Linux runner while SECPATROL_CI_RUNS_ON is unset); a self-hosted runner must have a docker
+  # engine with compose v2 and the chromium OS packages. No secrets, read-only token. The test removes its
+  # own compose projects with `down -v`.
+  admin-browser:
+    runs-on: ${{ fromJSON(vars.SECPATROL_CI_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          # The test clones this checkout and builds the image from it: keep the token out of .git.
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.23.4'
+      - name: admin browser test
+        shell: bash
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
+          SECPATROL_E2E_SHOTS: ${{ runner.temp }}/admin-shots
+          # The owner part of the compose project names: the clean-up below removes only this run's.
+          SECPATROL_E2E_OWNER: gh${{ github.run_id }}a${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          docker version --format '{{.Server.Version}}'
+          docker compose version
+          npm ci
+          if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
+            npx playwright install --with-deps chromium
+          else
+            npx playwright install chromium
+          fi
+          npx vitest run -c vitest.browser.config.ts tests/browser/admin.browser.ts
+        # Screens of each step for human review next to the mock (§8.2); not part of the pass line.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() }}
+        with:
+          name: admin-browser-screenshots
+          path: ${{ runner.temp }}/admin-shots
+          if-no-files-found: ignore
+          retention-days: 7
+      # A cancelled job or the time limit skips the test's own clean-up: take its compose projects down.
+      - name: remove the test's compose projects
+        if: ${{ always() }}
+        shell: bash
+        env:
+          OWNER_PREFIX: secpatrol-admin-e2e-gh${{ github.run_id }}a${{ github.run_attempt }}-
+        run: |
+          set -uo pipefail
+          # Only this run's projects: another job on a shared self-hosted engine keeps its own.
+          for p in $(docker compose ls --all --format json | jq -r --arg pre "$OWNER_PREFIX" '.[].Name | select(startswith($pre))'); do
+            docker compose -p "$p" down -v --rmi local --remove-orphans || true
+          done
 
   build:
     runs-on: ${{ fromJSON(vars.SECPATROL_CI_RUNS_ON || '"ubuntu-latest"') }}

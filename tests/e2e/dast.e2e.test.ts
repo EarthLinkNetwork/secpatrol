@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AddressInfo } from 'node:net';
+import { requireBuilt } from './built.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CLI = join(ROOT, 'dist', 'cli.js');
@@ -128,7 +129,7 @@ function runCli(args: string[], env: Record<string, string> = {}): Promise<{ sta
 }
 
 beforeAll(async () => {
-  execFileSync('npm', ['run', 'build'], { cwd: ROOT, stdio: 'ignore' });
+  requireBuilt(ROOT);
   work = mkdtempSync(join(tmpdir(), 'secscan-dast-e2e-'));
   vulnApp = startVulnApp();
   zapStub = startZapStub();

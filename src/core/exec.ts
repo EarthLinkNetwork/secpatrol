@@ -46,7 +46,7 @@ import {
   findCheckovUnsafeEntries,
   type CheckovExclusion,
 } from './checkov-run.js';
-import { buildScannerEnv, createScannerScratch, pickEnv, removeBestEffort, type ScannerScratch } from './scanner-env.js';
+import { buildScannerEnv, createScannerScratch, pickEnv, removeBestEffort, writeSafeDirectories, type ScannerScratch } from './scanner-env.js';
 
 export interface ScannerCmd {
   kind: 'path' | 'url';
@@ -120,8 +120,9 @@ export interface ScannerCmd {
   /**
    * Pre-spawn sanity check for path-kind scanners: returns a failure reason when the target
    * directory is one the tool would silently scan as empty, or null when it looks scannable.
-   * Deliberately pure filesystem checks — no `git` subprocess, which would false-FAIL on the
-   * read-only container mount ("dubious ownership") while gitleaks itself (go-git) scans fine.
+   * Deliberately pure filesystem checks — no `git` subprocess here. (The scanners themselves get
+   * the target as `safe.directory` through their scratch HOME — ADR-0010 Amendment 2 — because
+   * gitleaks 8.24 runs `git log` and is refused on a checkout owned by another uid.)
    */
   preflight?: (cwd: string) => string | null;
   /**
@@ -453,6 +454,36 @@ export function resolveGitDir(repoDir: string): string {
     // fall through: preflight reports the unresolvable repo before argv is built
   }
   throw new Error(`cannot resolve the git directory of ${repoDir} (ADR-0010)`);
+}
+
+/**
+ * The directories git checks the owner of when a scanner runs it on `repoDir` (ADR-0010
+ * Amendment 2): the working tree, its git dir, a worktree's common dir, and their real paths.
+ * A git dir that does not resolve is left out (preflight reports it).
+ */
+export function targetGitDirs(repoDir: string): string[] {
+  const out = [repoDir];
+  try {
+    const gitDir = resolveGitDir(repoDir);
+    out.push(gitDir);
+    try {
+      const common = readFileSync(join(gitDir, 'commondir'), 'utf8').trim();
+      if (common) out.push(resolve(gitDir, common));
+    } catch {
+      // not a linked worktree
+    }
+  } catch {
+    // not a git repo: only the working tree
+  }
+  const real: string[] = [];
+  for (const d of out) {
+    try {
+      real.push(realpathSync(d));
+    } catch {
+      // a path that does not exist adds nothing
+    }
+  }
+  return [...new Set([...out, ...real])];
 }
 
 function isRegularFile(p: string): boolean {
@@ -936,6 +967,9 @@ export function realExecutor(
       // allowlisted env — never `env` itself, which holds the job's tokens.
       const scratch = createScannerScratch(scanner);
       try {
+        // ADR-0010 Amendment 2: the target (and only it) is a safe.directory for the git the
+        // scanner runs, so a checkout owned by another uid (a Linux bind mount) is not refused.
+        if (cmd.kind === 'path') writeSafeDirectories(scratch.home, targetGitDirs(cwd));
         const timeoutMs = cmd.timeoutMs ?? (cmd.kind === 'path' ? pathCap : undefined);
         return runInScratch(scanner, cmd, profile, env, cwd, urlTargets, scratch.dir, buildScannerEnv(env, scratch, cmd.env?.(env) ?? {}), timeoutMs);
       } finally {

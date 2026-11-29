@@ -8,7 +8,7 @@
 // to that repository can try to read. The child env is therefore an ALLOWLIST: a few variables
 // a process needs to run at all, HOME/TMPDIR/XDG dirs pointing into a per-scanner scratch dir,
 // plus only the variables a scanner declares it needs (`extra`). Nothing else passes.
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
@@ -57,6 +57,20 @@ export function createScannerScratch(label: string): ScannerScratch {
   mkdirSync(home);
   mkdirSync(tmp);
   return { dir, home, tmp, cleanup: () => removeBestEffort(dir) };
+}
+
+/**
+ * ADR-0010 Amendment 2: write `<home>/.gitconfig` listing exactly `dirs` as `safe.directory`, so the
+ * git a scanner runs (gitleaks' `git log`, semgrep's `git ls-files`) reads a target owned by another
+ * uid. Only absolute paths without a newline or `*` are written. Nothing is written when no
+ * path qualifies. `home` is the scanner's own scratch HOME, so no other setting is in that file.
+ */
+export function writeSafeDirectories(home: string, dirs: readonly string[]): void {
+  // `*` is refused anywhere: git reads `*` as "every repo" and a trailing `/*` as "everything below".
+  const ok = [...new Set(dirs)].filter((d) => d.startsWith('/') && !/[\r\n\0*]/.test(d));
+  if (!ok.length) return;
+  const quote = (d: string): string => `"${d.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  writeFileSync(join(home, '.gitconfig'), `[safe]\n${ok.map((d) => `\tdirectory = ${quote(d)}\n`).join('')}`, { mode: 0o600 });
 }
 
 /**

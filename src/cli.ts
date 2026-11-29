@@ -32,6 +32,8 @@ import { loadStore } from './dashboard/load.js';
 import { buildDashboardData, DEFAULT_MAX_FINDINGS } from './dashboard/data.js';
 import { createMasker, IDENTITY_MASKER } from './dashboard/mask.js';
 import { renderDashboardHtml } from './dashboard/render.js';
+import { DEFAULT_LISTEN_PORT as DEFAULT_ADMIN_PORT, startAdmin } from './admin/server.js';
+import { PASSWORD_MIN, readSecretLines, resetPassword } from './admin/auth.js';
 import { ALL_SCANNERS, detectProject, recommendScanners, renderConfig, renderWorkflow, type InitAnswers, type ScannerChoice } from './init/wizard.js';
 
 const EXIT_OK = 0;
@@ -561,6 +563,74 @@ program
     );
     if (unreadable.length > 0) process.stderr.write(`::warning::dashboard: unreadable profile(s): ${unreadable.join(', ')}\n`);
     process.exit(EXIT_OK);
+  });
+
+const adminCmd = program
+  .command('admin')
+  .description('Run the admin UI service (docs/specs/admin-ui-min.md). Publish its port on 127.0.0.1 only.');
+
+adminCmd
+  .command('reset-password')
+  .description('Set a new password for an admin; asks for it twice on the terminal and signs that admin out everywhere')
+  .requiredOption('--email <email>', 'email of the admin')
+  .option('--state-dir <dir>', 'state dir (default: SECSCAN_STATE_DIR or ./.secscan-state)')
+  .action(async (opts: { email: string; stateDir?: string }) => {
+    const stateDir = opts.stateDir ?? process.env.SECSCAN_STATE_DIR ?? './.secscan-state';
+    let pw: string[];
+    try {
+      pw = await readSecretLines(['New password: ', 'Repeat the new password: '], process.stdin, process.stderr);
+    } catch {
+      fail('reset-password: no password was entered');
+    }
+    if (pw[0] !== pw[1]) fail('reset-password: the passwords do not match');
+    const r = await resetPassword(stateDir, opts.email, pw[0]!);
+    switch (r) {
+      case 'ok':
+        process.stdout.write('reset-password: the password is changed and every session of that admin has ended\n');
+        process.exit(EXIT_OK);
+        break;
+      case 'no_user':
+        fail('reset-password: no admin has that email');
+        break;
+      case 'too_short':
+        fail(`reset-password: use at least ${PASSWORD_MIN} characters`);
+        break;
+      case 'too_long':
+        fail('reset-password: the password is too long');
+        break;
+    }
+  });
+
+adminCmd
+  .command('serve', { isDefault: true })
+  .description('Run the admin UI service (the default)')
+  .option('--host <addr>', 'address to listen on inside the container', '0.0.0.0')
+  .option('--port <n>', 'port to listen on (default: SECPATROL_ADMIN_LISTEN_PORT or 8787)')
+  .option('--state-dir <dir>', 'state dir; admin data goes to <dir>/admin (default: SECSCAN_STATE_DIR or ./.secscan-state)')
+  .option('--scan-root <dir>', 'folder that path sources must stay inside (default: /scan/target)')
+  .option('--out-dir <dir>', 'root of the report folders of UI scans (default: SECSCAN_OUT_DIR or ./secscan-out)')
+  .action(async (opts: { host: string; port?: string; stateDir?: string; scanRoot?: string; outDir?: string }) => {
+    const portText = opts.port ?? process.env.SECPATROL_ADMIN_LISTEN_PORT ?? String(DEFAULT_ADMIN_PORT);
+    const port = Number(portText);
+    if (!/^\d{1,5}$/.test(portText) || port < 1 || port > 65535) fail(`invalid admin port: ${JSON.stringify(portText)}`);
+    const stateDir = resolve(opts.stateDir ?? process.env.SECSCAN_STATE_DIR ?? './.secscan-state');
+    let admin;
+    try {
+      admin = await startAdmin({
+        host: opts.host,
+        port,
+        stateDir,
+        ...(opts.scanRoot ? { scanRoot: resolve(opts.scanRoot) } : {}),
+        ...(opts.outDir ? { outRoot: resolve(opts.outDir) } : {}),
+      });
+    } catch (e) {
+      fail(`admin: cannot start: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`);
+    }
+    const stop = (): void => {
+      void admin.close().then(() => process.exit(EXIT_OK));
+    };
+    process.once('SIGTERM', stop);
+    process.once('SIGINT', stop);
   });
 
 program.parseAsync(process.argv).catch((e: unknown) => {

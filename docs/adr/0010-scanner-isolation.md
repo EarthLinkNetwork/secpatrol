@@ -66,6 +66,8 @@ scanner ごとの継ぎ当てではなく、次の 2 つを scanner 起動の 1 
   なので、その指定は運用者の判断として扱う。
 - 運用者の `~/.gitconfig`（`safe.directory` など）は scanner が呼ぶ git に効かない（HOME が scratch のため）。
   別の uid が持つ checkout を手元で検査して git が拒めば、その scanner は FAILED になる（黙って通らない）。
+  → Amendment 2（2026-11-30）で、検査の対象とその git dir だけは scratch の HOME の `safe.directory` に入れるようにした。
+  今もこの行が当てはまるのは、対象の外（運用者の他の設定）だけである。
 - monorepo の npm/pnpm workspace は、写すのが root の manifest と lockfile だけのため、tool によっては
   audit できず FAILED になりうる（隠れて「0 件」にはならない）。
 - 結果の保存の git（`src/core/store.ts`）は scanner ではなく、この ADR の範囲外（運用者の private repo を相手にし、
@@ -113,3 +115,45 @@ scanner ごとの継ぎ当てではなく、次の 2 つを scanner 起動の 1 
   global に git-lfs の filter を入れた runner で悪意のある fixture を実際に clone して filter が動かず submodule も
   取らないこと（旧来の clone では filter が動くことを対照として確かめる）、`resolveRepoTarget` が記録用の
   `git` shim をこの形で起動すること。network は使わない。
+
+## Amendment 2（2026-11-30）: 検査の対象の git dir を `safe.directory` として渡す
+
+- 背景: gitleaks 8.24.3 は `detect --source <git dir>` で中の `git log` を呼ぶ（go-git ではない）。scanner の HOME は
+  scratch なので、運用者の `safe.directory` は効かない。そのため、検査の対象を持つ uid と scanner の uid が違うと、
+  git が `detected dubious ownership` で断る。すると gitleaks は「exit 1 で report が空」になり、FAILED になる。
+  - 公開の標準の使い方（Linux の docker compose で checkout を bind mount し、container は uid 10001 で動く）では、
+    これが毎回起きる。公開の repo の CI（GitHub-hosted の Linux）の admin-browser で、管理画面から始めた検査が
+    gitleaks の FAILED で失敗したことで見つかった。
+  - macOS の Docker Desktop は bind mount の持ち主を container の user に見せるので、起きない。
+  - semgrep も、対象が git の repo なら `git ls-files` を使う。
+- 決定: executor の 1 か所（`src/core/exec.ts`・path の検査をする scanner の全部）で、scanner ごとの scratch の HOME に
+  `.gitconfig` を書き、`[safe] directory` に次だけを並べる（`writeSafeDirectories`・`src/core/scanner-env.ts`）。
+  - 検査の対象の作業木
+  - その git dir（`resolveGitDir`）
+  - worktree の gitfile なら、その `commondir`
+  - それぞれの realpath
+- 渡し方: `GIT_CONFIG_*` の環境変数は使わない。子の環境の allowlist（part 1）は変えない。
+  `safe.directory` は git が global の設定から読むので、scratch の HOME の `.gitconfig` で効く。
+  `*` を含む path は書かない（git は `*` を全部、末尾の `/*` をその下の全部と読む）。改行を含む path も書かない。
+- 信じてよい理由: `safe.directory` が防ぐのは、別の user が書いた `.git/config`（`core.fsmonitor` など）で
+  git が命令を動かすことである。検査の対象の `.git/config` を書けるのは次の 2 者だけで、push した人は書けない
+  （`.git/config` は push・fetch・clone で運ばれない）。
+  - 運用者（`target.repo.path` を設定した checkout）
+  - secpatrol 自身（`target.repo.url` を clone したもの・Amendment 1）
+- 前提: 検査の対象は repo の根（`.git` のある dir）である。monorepo の下の dir を `target.repo.path` にすると、
+  git が持ち主を確かめる親の作業木は `safe.directory` に入らない。gitleaks は preflight で FAILED になり、
+  semgrep の `git ls-files` は断られる。
+- 保証すること: 検査の対象の持ち主の uid が scanner と違っても、git を使う scanner は断られずに対象を読む。
+  上の dir 以外は `safe.directory` に入らない。子の環境は part 1 の allowlist のまま。
+- 保証しないこと: 運用者が検査の対象に設定した dir の `.git/config` は、運用者のものとして信じる。
+  そこへ別の user が書ける checkout を対象にした時の害は、範囲の外とする。
+- 受け入れる限界: 上の「保証しないこと」の `safe.directory` の行（運用者の設定は効かず、FAILED になる）は、
+  この Amendment で検査の対象については当てはまらなくなる。
+- テスト: `tests/unit/scanner-isolation.test.ts`
+  - shim で、path の検査をする全 scanner の HOME の `.gitconfig` に、対象の作業木と git dir だけが並ぶことを確かめる。
+  - 実 git（`GIT_TEST_ASSUME_DIFFERENT_OWNER=1` で持ち主の違いを作る）を gitleaks の shim の中で走らせ、
+    `rev-parse` と `log` が通ることを確かめる。
+  - 対照として、`.gitconfig` が無い HOME では同じ命令が `dubious ownership` で断られることも確かめる。
+  - 作業木での `git ls-files`（semgrep の形）と、linked worktree の対象（gitfile と commondir）も実 git で通す。
+  - `*` を含む path が書かれないことを確かめる。
+  - 公開の repo の CI の admin-browser（Linux の docker compose）で、管理画面から始めた検査が成功することを確かめる。

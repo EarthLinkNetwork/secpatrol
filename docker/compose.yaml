@@ -4,6 +4,7 @@
 #   secscan       one-shot SAST/dependency run (compose entrypoint for a manual/CI scan)
 #   scheduler     long-running supercronic that fires `secscan run` on the crontab
 #   dashboard     one-shot: writes secscan-out/dashboard.html from the state volume (ADR-0008)
+#   admin         the admin UI on 127.0.0.1:${SECPATROL_ADMIN_PORT:-8787} (`docker compose up -d admin`)
 #   secscan-dast  one-shot DAST run, confined to the internal dast-net (opt-in `dast` profile)
 #   zap           OWASP ZAP DAST engine (opt-in `dast` profile, add-on updates OFF)
 #   vuln-app      intentionally-vulnerable DAST target (opt-in `dast`/`e2e` profiles)
@@ -88,6 +89,45 @@ services:
       - /tmp
     network_mode: none
     command: ["dashboard", "--store", "/state", "--out", "/scan-out/dashboard.html"]
+
+  admin:
+    # The admin UI (docs/specs/admin-ui-min.md §7). Start it alone with `docker compose up -d admin`.
+    # Its port is published on 127.0.0.1 ONLY (no TLS, no remote access in this version), and it sits
+    # on its own admin-net that no other service joins. tests/unit/admin-compose.test.ts checks both.
+    # It never mounts the container engine socket.
+    <<: *secscan-image
+    init: true
+    read_only: true
+    user: "10001:10001"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    command: ["admin"]
+    environment:
+      SECSCAN_STATE_DIR: /state
+      SECSCAN_OUT_DIR: /scan-out
+      SECPATROL_ADMIN_LISTEN_PORT: "8787"
+      SECPATROL_ADMIN_SECURE_COOKIE: ${SECPATROL_ADMIN_SECURE_COOKIE:-0}
+    ports:
+      - "127.0.0.1:${SECPATROL_ADMIN_PORT:-8787}:8787"
+    volumes:
+      - ${SCAN_TARGET:-..}:/scan/target:ro
+      - secscan-state:/state
+      - secscan-out:/scan-out
+      # Read only to warn at start about CLI profiles named "p-..." (reserved for UI projects, §3.3).
+      - ${SECSCAN_CONFIG_FILE:-./secscan.yaml}:/app/secscan.yaml:ro
+    tmpfs:
+      # Clones of URL sources (detection and runs) land here. A size cap keeps a huge public repo from
+      # filling the host's RAM: the clone fails with "no space" instead (§2.5).
+      - /tmp:size=${SECPATROL_ADMIN_TMP_SIZE:-2g}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - admin-net   # its own network, shared with no other service; outbound https only to clone URL sources
 
   secscan-dast:
     # Runs the `dast` profile against vuln-app. Attached ONLY to the internal,
@@ -179,3 +219,6 @@ networks:
   dast-net:
     # ADR-0003: DAST traffic is confined; no egress to the public internet.
     internal: true
+  admin-net:
+    # Only the admin service is on this network (admin-ui-min §4 Network, CI check §7).
+    driver: bridge

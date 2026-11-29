@@ -11,6 +11,7 @@ import { mkdtempSync, mkdirSync, cpSync, symlinkSync, rmSync, writeFileSync, exi
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { requireBuilt } from './built.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CLI = join(ROOT, 'dist', 'cli.js');
@@ -83,19 +84,8 @@ const SCANNERS = `
 const NOTIFY_OFF = `    notify:\n      github_issue: { enabled: false }\n`;
 
 beforeAll(() => {
-  // Ensure the binary under test reflects current source. Build output is captured (not
-  // discarded) so an environmental failure here — the one class of problem these tests can't
-  // distinguish from a product bug (validate exits only 0 or 2; exit 1 can only come from a
-  // node-level startup failure) — surfaces its own diagnostics.
-  const build = spawnSync('npm', ['run', 'build'], { cwd: ROOT, encoding: 'utf8' });
-  if ((build.status ?? -1) !== 0) {
-    throw new Error(
-      `e2e beforeAll: npm run build failed (status ${build.status})\nstdout:\n${build.stdout}\nstderr:\n${build.stderr}`,
-    );
-  }
-  if (!existsSync(CLI)) {
-    throw new Error(`e2e beforeAll: build succeeded but ${CLI} does not exist`);
-  }
+  // dist/ is built once by tests/global-setup.ts (not here: parallel files must not rewrite it).
+  requireBuilt(ROOT);
   work = mkdtempSync(join(tmpdir(), 'secscan-e2e-'));
 
   // A real scan target is a CLONED repository — its root carries a `.git`.

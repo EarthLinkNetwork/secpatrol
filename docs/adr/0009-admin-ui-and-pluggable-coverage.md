@@ -1163,3 +1163,60 @@ account is still checked); which clouds are used (for example AWS and GCP); and 
   agree (a ticked row adds its tools or environment, an unticked one does not); the expert form still exists.
 - Not guaranteed: the OAuth "Connect" buttons and the one-click AWS role are mock-only (the product needs the
   provider apps of §4); the in-office Docker test copy is "later" (C.4).
+
+## Amendment E (2026-11-29): scans started by the admin UI run as a child process (interim)
+
+Scope: the minimal admin UI of [`docs/specs/admin-ui-min.md`](../specs/admin-ui-min.md) (its difference D-1).
+Everything else in this ADR is unchanged.
+
+### E.1 Decision
+
+- In the minimal admin UI, a scan started from the UI runs as a child process of the admin service:
+  `node /app/dist/cli.js run` with the project's generated config (spec §3.5, `ChildProcessLauncher`). This is
+  option B of the spec. It uses the rejected option "Run scanners inside the admin container" (Rejected options) for
+  a limited time.
+- The launcher sits behind the `ScanLauncher` interface (spec §3.5). Nothing else in the admin depends on how a
+  scan is started.
+- The admin service still never talks to the container engine and never mounts the engine socket.
+
+### E.2 Difference from S3 and §1.1 item 3
+
+| S3 / §1.1 item 3 says | Under this amendment |
+|---|---|
+| Every scan job runs in its own single-use container, removed when the job ends | Every scan runs as a child process in the long-running admin container; its scratch dir and per-run report dir are removed or kept per run, but the container is not |
+| Scan containers have no network path to the admin | The scanner runs inside the admin container |
+| Scan containers never see the vault or the master key | There is no vault or master key in this version (no credentials are stored, G1d is not built); the scanner can read the admin's own files (password hashes, sessions, audit record) |
+| Only a small `runner` with no network talks to the container engine | No `runner` exists; nothing talks to the container engine |
+| Each scanner child gets only the credential kinds it declares | Kept: the CLI's scanner env allowlist (ADR-0010, `src/core/scanner-env.ts`) applies unchanged inside the child |
+
+### E.3 Accepted risk
+
+A scanner compromised by a scanned repository runs in the same container as the admin service, with the same
+user. It can read or change the password hashes, sessions and audit record, and so can take over the admin UI.
+No external secret leaks through it, because this version stores no credentials, and the default scanners read
+the scanned code without executing it.
+
+### E.4 Mitigations
+
+1. **Own network.** The admin is on its own compose network `admin-net`, which no other service joins; CI checks
+   this with `docker compose -f docker/compose.yaml config` run with an empty environment. The port is published on
+   `127.0.0.1` only.
+2. **Child env allowlist.** The child gets its environment from `buildScannerEnv` (`src/core/scanner-env.ts`): the
+   base passthrough list (`PATH`, locale, proxy, CA variables), HOME/TMPDIR in a scratch dir, and only
+   `SECSCAN_STATE_DIR`, `SECSCAN_OUT_DIR` (per run: `/scan-out/admin/<id>/<runId>`) and `NO_COLOR`. Nothing else of
+   the admin's environment passes. The CLI then applies the same allowlist to each scanner, as today.
+3. **Secret files out of scan scope.** The admin's files under `/state/admin/` are mode 0600 (directories 0700),
+   and `/state` is never inside a scan target: scans read `/scan/target` (read-only mount) or a clone under `/tmp`.
+   A scanner is not pointed at these files; the risk of E.3 is from a scanner that is itself taken over.
+4. **No other credentials.** No git, cloud or vault credential exists in this version, so there is nothing more to
+   take than the admin UI itself. URL sources are public https only, cloned by the CLI's `buildCloneInvocation`
+   (no credential helper, no redirects, https only), after the admin checked that every resolved address is public.
+5. **Fixed output.** Scanner and CLI stdout/stderr is never stored or shown; runs record fixed reason codes only.
+
+### E.5 Replacement target
+
+- Option A replaces option B behind the same `ScanLauncher` interface: a minimal `runner` service with single-use
+  job containers of kinds `component` and `store` (§1.1 item 3), with no network for the scan job, an empty
+  credential bundle, a deadline, startup cleanup and a per-job volume; only `runner` mounts the engine socket.
+- Option A must be in place before any of these ships, whichever comes first: G1d (any stored credential), G1c
+  (users other than the single admin), a remote-access or TLS profile, or a job kind other than code scanning.

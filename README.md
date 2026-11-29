@@ -35,6 +35,29 @@ the last run**. The default configuration costs **$0**.
 
 ## Quick start (5 minutes)
 
+There are two ways to start. Both are free and run on your machine.
+
+### A. The admin UI (no command line after the first step)
+
+You need Docker (Engine 28 or later). Clone secpatrol and start the admin service:
+
+```bash
+git clone https://github.com/EarthLinkNetwork/secpatrol.git
+cd secpatrol
+SCAN_TARGET=/path/to/your/repos docker compose -f docker/compose.yaml up -d admin
+docker compose -f docker/compose.yaml logs admin    # shows the one-time setup token SETUP-XXXX-XXXX
+```
+
+1. Open <http://127.0.0.1:8787>, enter the setup token and create the first admin.
+2. Press **Add project**. Pick a folder under `SCAN_TARGET` (or a public `https://` repository). The wizard
+   shows the languages it found, lets you choose what to scan, and creates the project.
+3. Leave **Run the first scan right after creating** on. When the scan ends, the project page shows the counts by severity and the list
+   of findings, each marked new or existing. Press **Run now** again later to see which findings are new.
+
+The screens are in English and Japanese. See [Admin UI](#admin-ui) for what this version has and does not have.
+
+### B. The command line, with the `secscan init` wizard
+
 **1. Install** (Node.js 22 or later):
 
 ```bash
@@ -332,6 +355,39 @@ Secrets: the page applies the same rule as the reports (ADR-0006): `raw` scanner
 included, and a skip / failure reason shows only its category and the part secpatrol wrote (the
 scanner's stderr is not shown — read it in the CI log). See ADR-0008.
 
+## Admin UI
+
+A web admin for people who do not use the command line ([spec](docs/specs/admin-ui-min.md)). This version
+has the first-admin setup, sign-in and sign-out, the **Add project** wizard (source → detected languages →
+what to scan → review → create), scans started from the screen, and a project page with the counts by
+severity and the findings marked new or existing. It does not have more users, stored credentials,
+schedules, triage or reports yet; projects made here are not run by the `scheduler`. The scans run as child
+processes of the admin service for now (ADR-0009 Amendment E). Run it **from the secpatrol clone**:
+
+```bash
+cd /path/to/secpatrol
+SCAN_TARGET=/path/to/your/repo docker compose -f docker/compose.yaml up -d admin   # the admin only
+# open http://127.0.0.1:8787  (another host port: SECPATROL_ADMIN_PORT=9000)
+docker compose -f docker/compose.yaml logs admin                                   # its log
+```
+
+- First start: the log shows a one-time setup token (`SETUP-XXXX-XXXX`). Open the page, enter it and
+  create the first admin. The token works once, expires after 30 minutes, and every start without an
+  admin prints a new one (the old one stops working).
+- Forgotten password: `docker compose -f docker/compose.yaml exec admin secscan admin reset-password --email
+  <email>` asks for the new password twice and signs that admin out everywhere. This is an interim
+  way: a reset from the sign-in page and a reset link sent by mail are planned.
+- After 5 failed sign-ins (per email and per address) sign-in waits 60 seconds. Sessions end after 12 hours
+  without use and 7 days after sign-in.
+- Name the service: a bare `docker compose up` also starts the one-shot `secscan` scan and the
+  `scheduler`, as before.
+- The port is published on `127.0.0.1` only, and the service answers only requests whose `Host` is
+  `localhost` or `127.0.0.1`. There is no TLS and no remote access in this version.
+- The admin keeps its data under `/state/admin/` in the `secscan-state` volume, and runs on its own
+  network `admin-net` that no other service joins. CI checks both rules on `docker/compose.yaml`.
+- Profile names starting with `p-` are reserved for projects made in the admin UI; the admin warns in its
+  log if your CLI config uses one.
+
 ## Supply chain & hardening
 
 - Scanner binaries are downloaded at build time and verified against
@@ -404,6 +460,29 @@ the container) are recorded as skipped, not failures.
   **非 root** で動作します。
 
 ### 使い方（5 分で始める）
+
+始め方は 2 通りあります。どちらも無料で、手元の機械で動きます。
+
+#### A. 管理画面で（最初の一歩のあとは命令を打たない）
+
+Docker（Engine 28 以上）が要ります。secpatrol を clone して、管理画面の service を起動します:
+
+```bash
+git clone https://github.com/EarthLinkNetwork/secpatrol.git
+cd secpatrol
+SCAN_TARGET=/path/to/your/repos docker compose -f docker/compose.yaml up -d admin
+docker compose -f docker/compose.yaml logs admin    # 一度だけ使えるセットアップトークン SETUP-XXXX-XXXX が出る
+```
+
+1. <http://127.0.0.1:8787> を開き、セットアップトークンを入れて最初の管理者を作ります。
+2. **プロジェクトを追加** を押します。`SCAN_TARGET` の中のフォルダか、公開の `https://` の repository を選びます。
+   wizard が見つけた言語を見せ、何を検査するかを選ばせて、プロジェクトを作ります。
+3. **作成したらすぐに最初の検査を実行する** を入れたままにします。検査が終わると、プロジェクトのページに重大度ごとの件数と、新規か既存かの
+   印が付いた指摘の一覧が出ます。あとでもう一度 **今すぐ実行** を押すと、どの指摘が新しく出た物かが分かります。
+
+画面は英語と日本語です。この版にある物と無い物は [管理画面](#管理画面) を見てください。
+
+#### B. 命令行で（`secscan init` の wizard）
 
 **1. 入れる**（Node.js 22 以上）:
 
@@ -523,6 +602,39 @@ docker compose -f docker/compose.yaml run --rm dashboard             # volume se
 
 秘密: 画面にも報告と同じ決まり（ADR-0006）を効かせます。検査器の `raw` は入れず、飛ばし・失敗の理由は
 種類と secpatrol が書いた前半だけを出します（検査器の stderr は CI の log で見てください）。ADR-0008。
+
+### 管理画面
+
+命令行を使わない人のための web の管理画面です（[仕様](docs/specs/admin-ui-min.md)）。この版にあるのは、最初の
+管理者の作成・sign-in と sign-out・**プロジェクトを追加** の wizard（source → 見つけた言語 → 何を検査するか →
+確認 → 作成）・画面からの検査・重大度ごとの件数と新規/既存の印の付いた指摘の一覧のページです。利用者の追加・
+資格情報の保存・schedule・指摘の消し込み・報告書はまだありません。ここで作ったプロジェクトは `scheduler` では
+走りません。検査は当面、管理画面の service の子 process で走ります（ADR-0009 Amendment E）。**secpatrol を
+clone した dir で**打ちます:
+
+```bash
+cd /path/to/secpatrol
+SCAN_TARGET=/path/to/your/repo docker compose -f docker/compose.yaml up -d admin   # 管理画面だけ
+# http://127.0.0.1:8787 を開く（host の port を変えるなら SECPATROL_ADMIN_PORT=9000）
+docker compose -f docker/compose.yaml logs admin                                   # log
+```
+
+- 初めて起動すると、log に一度だけ使えるセットアップトークン（`SETUP-XXXX-XXXX`）が出ます。画面を開いて入力し、
+  最初の管理者を作ります。トークンは 1 回だけ使え、30 分で切れます。管理者がいないまま起動するたびに新しいものが
+  出て、前のものは使えなくなります。
+- パスワードを忘れたら `docker compose -f docker/compose.yaml exec admin secscan admin reset-password --email
+  <email>` で、新しいパスワードを 2 回聞かれます。その管理者の session は全部切れます。これは暫定の
+  方法で、sign-in の画面からのリセットと、mail で送るリセットの link を予定しています。
+- sign-in に 5 回失敗すると（メールアドレスごと・接続元ごと）60 秒待ちになります。session は 12 時間使わないか、
+  sign-in から 7 日で切れます。
+- service の名前を付けて起動します。名前を付けない `docker compose up` は、今まで通り 1 回だけの検査 `secscan` と
+  `scheduler` も起動します。
+- port は `127.0.0.1` にだけ公開し、`Host` が `localhost` か `127.0.0.1` の要求にだけ答えます。この版には TLS も
+  外からの接続もありません。
+- 管理画面のデータは volume `secscan-state` の `/state/admin/` に置き、他の service が入らない専用の network
+  `admin-net` で動きます。この 2 つは CI が `docker/compose.yaml` で確かめます。
+- `p-` で始まる profile の名前は管理画面で作った project のために取ってあります。CLI の設定が使っていると、
+  管理画面が log で注意します。
 
 ### 設定と秘密情報
 

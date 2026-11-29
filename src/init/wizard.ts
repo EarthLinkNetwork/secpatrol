@@ -109,13 +109,23 @@ function scannerLines(chosen: ScannerChoice[]): string {
   return lines.join('\n');
 }
 
-/** A complete config: the local profile `default`, and `actions` when the workflow is wanted. */
-export function renderConfig(a: InitAnswers): string {
-  const profile = (name: string, actions: boolean) => `  ${name}:
+/** What one profile needs: the answers of `secscan init`, plus a clone URL for a URL source (admin UI). */
+export type ProfileAnswers = Pick<InitAnswers, 'targetPath' | 'scanners' | 'issues'> & {
+  /** `target.repo.url`: an https clone URL, or null for a local path (the default). */
+  repoUrl?: string | null;
+};
+
+/**
+ * One profile block of the config, indented under `profiles:`. `actions` builds the GitHub Actions
+ * profile (path `.`, git store, zizmor on, issues as answered); otherwise a local profile with the
+ * folder store and issues off. Used by `renderConfig` and by the admin UI (docs/specs/admin-ui-min.md §3.4).
+ */
+export function renderProfile(name: string, a: ProfileAnswers, actions = false): string {
+  return `  ${name}:
     target:
       repo:
         path: ${JSON.stringify(actions ? '.' : a.targetPath)}
-        url: null
+        url: ${a.repoUrl ? JSON.stringify(a.repoUrl) : 'null'}
         branch: null
         token_env: null
       aws: { role_arn_env: null, external_id_env: null }
@@ -151,6 +161,11 @@ ${
       defectdojo: { enabled: false, url: null, token_env: null }
     state_dir: null
 `;
+}
+
+/** A complete config: the local profile `default`, and `actions` when the workflow is wanted. */
+export function renderConfig(a: InitAnswers): string {
+  const profile = (name: string, actions: boolean): string => renderProfile(name, a, actions);
   return `# secscan.yaml — written by \`secscan init\`. Check it any time with: secscan validate
 # Secrets are never written here: fields ending in _env hold the NAME of an environment variable.
 # Everything below costs $0 (free scanners only, AI off, no DAST).

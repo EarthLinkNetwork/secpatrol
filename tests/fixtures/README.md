@@ -25,3 +25,7 @@ real account, host or resource name.
 Dummy secrets contained in fixtures (never real credentials):
 `AKIAQ3EGPMZ7TBWOQ5JD`, `ghp_wLkXyZ4tQ9rA2bC7dE1fG8hJ3kM6nP0sT5uV`, `DB_PASSWORD=fixturepass123`.
 Tests assert these never appear in plaintext in any secscan output (ADR-0006).
+
+`init/render-config-*.yaml` are not tool output: they are what `renderConfig` (`src/init/wizard.ts`) wrote
+before `renderProfile` was split out of it (docs/specs/admin-ui-min.md §3.4), kept so a test can show the
+output did not change.

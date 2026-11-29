@@ -9,12 +9,12 @@
 // scanner against a malicious repo that plants each tool's config file.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseConfig, getProfile, type Profile } from '../../src/config/schema.js';
-import { SCANNER_CMDS, realExecutor } from '../../src/core/exec.js';
-import { BASE_ENV_PASSTHROUGH, buildScannerEnv } from '../../src/core/scanner-env.js';
+import { SCANNER_CMDS, realExecutor, targetGitDirs } from '../../src/core/exec.js';
+import { BASE_ENV_PASSTHROUGH, buildScannerEnv, writeSafeDirectories } from '../../src/core/scanner-env.js';
 import type { ScannerId } from '../../src/core/pipeline.js';
 
 const CANARY = 'secpatrol-canary-7f3a';
@@ -114,6 +114,7 @@ function shimDir(log: string): string {
         'env > "$out.env"',
         'pwd > "$out.cwd"',
         'ls -a > "$out.ls"',
+        'if [ -f "$HOME/.gitconfig" ]; then cat "$HOME/.gitconfig" > "$out.gitconfig"; fi',
         'for a in "$@"; do printf "%s\\n" "$a"; done > "$out.argv"',
         'while [ $# -gt 0 ]; do if [ "$1" = "--report-path" ]; then shift; printf "[]" > "$1"; fi; shift; done',
         bin === 'gitleaks' ? 'exit 0' : 'printf "{}\\n"; exit 0',
@@ -125,7 +126,7 @@ function shimDir(log: string): string {
   return dir;
 }
 
-function readLog(log: string, bin: string, kind: 'env' | 'cwd' | 'ls' | 'argv'): string {
+function readLog(log: string, bin: string, kind: 'env' | 'cwd' | 'ls' | 'argv' | 'gitconfig'): string {
   const f = readdirSync(log).find((n) => n.startsWith(`${bin}.`) && n.endsWith(`.${kind}`));
   if (!f) throw new Error(`no ${kind} log for ${bin}`);
   return readFileSync(join(log, f), 'utf8');
@@ -176,6 +177,18 @@ describe('ADR-0010 part 1: every scanner child gets an allowlisted env and no re
         for (const k of ['SECPATROL_TEST_CANARY', 'GITHUB_TOKEN', 'GH_TOKEN', 'DOTVAULT_TOKEN', 'AWS_SECRET_ACCESS_KEY', 'GIT_CONFIG_VALUE_0', 'GITLEAKS_CONFIG', 'TRIVY_CONFIG', 'BC_API_KEY', 'NODE_OPTIONS']) {
           expect(env).not.toMatch(new RegExp(`^${k}=`, 'm'));
         }
+      });
+
+      it('ADR-0010 Am2: HOME/.gitconfig lists the target and its git dir as safe.directory, nothing else (path scanners only)', () => {
+        if (SCANNER_CMDS[scanner]!.kind !== 'path') {
+          expect(() => readLog(log, BIN_OF[scanner]!, 'gitconfig')).toThrow(/no gitconfig log/);
+          return;
+        }
+        const cfg = readLog(log, BIN_OF[scanner]!, 'gitconfig');
+        const dirs = [...cfg.matchAll(/^\tdirectory = "(.*)"$/gm)].map((m) => m[1]!);
+        const want = new Set([repo, join(repo, '.git'), realpathSync(repo), realpathSync(join(repo, '.git'))]);
+        expect(new Set(dirs)).toEqual(want);
+        expect(cfg.split('\n').filter((l) => l && l !== '[safe]' && !l.startsWith('\tdirectory = '))).toEqual([]);
       });
 
       it('HOME is a fresh scratch dir, not the parent HOME and not inside the scanned repo', () => {
@@ -326,6 +339,115 @@ describe('ADR-0010 part 1: every scanner child gets an allowlisted env and no re
       expect(existsSync(home)).toBe(false);
     } finally {
       t.cleanup();
+    }
+  });
+});
+
+describe.skipIf(!onPath('git'))('ADR-0010 Am2: a target owned by another uid is not refused by the git a scanner runs', () => {
+  // GIT_TEST_ASSUME_DIFFERENT_OWNER=1 makes git treat every repo as owned by another uid (git >= 2.35.2):
+  // the Linux docker case (a bind-mounted checkout, the container runs as uid 10001) on any host.
+  const GIT_SH = 'GIT_TEST_ASSUME_DIFFERENT_OWNER=1 GIT_CONFIG_NOSYSTEM=1 git';
+  let repo: string;
+  let work: string;
+  beforeAll(() => {
+    work = mkdtempSync(join(tmpdir(), 'secscan-safedir-'));
+    repo = join(work, 'repo');
+    const git = (...a: string[]) => {
+      const r = spawnSync('git', a, { cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } });
+      if (r.status !== 0) throw new Error(`git ${a.join(' ')}: ${r.stderr}`);
+    };
+    mkdirSync(repo);
+    git('init', '-q');
+    writeFileSync(join(repo, 'a.txt'), 'a\n');
+    git('add', 'a.txt');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'c');
+  });
+  afterAll(() => rmSync(work, { recursive: true, force: true }));
+
+  it('control: without the scratch .gitconfig git refuses the repo (dubious ownership)', () => {
+    const home = join(work, 'empty-home');
+    mkdirSync(home, { recursive: true });
+    const r = spawnSync('sh', ['-c', `${GIT_SH} -C "$1" log --oneline`, 'sh', join(repo, '.git')], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/dubious ownership/);
+  });
+
+  /** Run `cmd` (a git command line using $1) through a semgrep shim on `target`; returns the shim's rc/out/err. */
+  async function viaSemgrepShim(target: string, cmd: string): Promise<{ rc: string; out: string; err: string }> {
+    const log = mkdtempSync(join(tmpdir(), 'secscan-safedir-log-'));
+    const shims = mkdtempSync(join(tmpdir(), 'secscan-safedir-shim-'));
+    try {
+      writeFileSync(
+        join(shims, 'semgrep'),
+        ['#!/bin/sh', `${cmd} > "${log}/out" 2> "${log}/err"; echo $? > "${log}/rc"`, 'printf "{}\\n"', 'exit 0', ''].join('\n'),
+      );
+      chmodSync(join(shims, 'semgrep'), 0o755);
+      const res = await realExecutor(target, parentEnv(`${shims}:${process.env.PATH}`)).run('semgrep', profile());
+      expect(res.ok).toBe(true);
+      const rd = (f: string) => readFileSync(join(log, f), 'utf8');
+      return { rc: rd('rc').trim(), out: rd('out'), err: rd('err') };
+    } finally {
+      for (const d of [log, shims]) rmSync(d, { recursive: true, force: true });
+    }
+  }
+
+  it('semgrep (shim running the real git ls-files in its cwd) lists the tracked files', async () => {
+    const r = await viaSemgrepShim(repo, `${GIT_SH} -C "${repo}" ls-files`);
+    expect(r.err).toBe('');
+    expect(r.rc).toBe('0');
+    expect(r.out.trim()).toBe('a.txt');
+  });
+
+  it('a linked worktree target (gitfile + commondir) is read too, and its commondir is listed', async () => {
+    const wt = join(work, 'wt');
+    const r0 = spawnSync('git', ['-C', repo, 'worktree', 'add', '-q', '--detach', wt], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } });
+    expect(r0.status, r0.stderr).toBe(0);
+    expect(targetGitDirs(wt)).toContain(realpathSync(join(repo, '.git')));
+    const r = await viaSemgrepShim(wt, `${GIT_SH} -C "${wt}" log --oneline`);
+    expect(r.err).toBe('');
+    expect(r.rc).toBe('0');
+    expect(r.out).toMatch(/^[0-9a-f]+ c$/m);
+  });
+
+  it('gitleaks (shim running the real git on --source) reads the history', async () => {
+    const log = mkdtempSync(join(tmpdir(), 'secscan-safedir-log-'));
+    const shims = mkdtempSync(join(tmpdir(), 'secscan-safedir-shim-'));
+    try {
+      writeFileSync(
+        join(shims, 'gitleaks'),
+        [
+          '#!/bin/sh',
+          'src=""; rp=""',
+          'while [ $# -gt 0 ]; do case "$1" in --source) shift; src="$1";; --report-path) shift; rp="$1";; esac; shift; done',
+          `${GIT_SH} -C "$src" log --oneline > "${log}/out" 2> "${log}/err"; echo $? > "${log}/rc"`,
+          'printf "[]" > "$rp"',
+          'exit 0',
+          '',
+        ].join('\n'),
+      );
+      chmodSync(join(shims, 'gitleaks'), 0o755);
+      const res = await realExecutor(repo, parentEnv(`${shims}:${process.env.PATH}`)).run('gitleaks', profile());
+      expect(res.ok).toBe(true);
+      expect(readFileSync(join(log, 'err'), 'utf8')).toBe('');
+      expect(readFileSync(join(log, 'rc'), 'utf8').trim()).toBe('0');
+      expect(readFileSync(join(log, 'out'), 'utf8')).toMatch(/^[0-9a-f]+ c$/m);
+    } finally {
+      for (const d of [log, shims]) rmSync(d, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('writeSafeDirectories', () => {
+  it('writes only absolute paths without a newline or `*`, quoted; nothing when none qualifies', () => {
+    const home = mkdtempSync(join(tmpdir(), 'secscan-safedir-home-'));
+    try {
+      writeSafeDirectories(home, ['/ok/a', '/ok/a', 'rel/b', '/x/*', '*', '/y\nz', '/q"u\\o']);
+      expect(readFileSync(join(home, '.gitconfig'), 'utf8')).toBe('[safe]\n\tdirectory = "/ok/a"\n\tdirectory = "/q\\"u\\\\o"\n');
+      rmSync(join(home, '.gitconfig'));
+      writeSafeDirectories(home, ['/x/*', 'rel']);
+      expect(existsSync(join(home, '.gitconfig'))).toBe(false);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
     }
   });
 });

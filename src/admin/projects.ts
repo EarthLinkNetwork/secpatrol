@@ -1,0 +1,267 @@
+// Projects made in the admin UI (docs/specs/admin-ui-min.md §3.3, §3.4): the project record
+// projects/<id>.json and the generated secscan config projects/<id>.yaml with the one profile p-<id>.
+// The YAML comes from renderProfile (the same builder as `secscan init`) and is checked with
+// parseConfig before anything is written.
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { getProfile, parseConfig } from '../config/schema.js';
+import { ALL_SCANNERS, renderProfile, type ProjectFacts, type ScannerChoice } from '../init/wizard.js';
+import { LANGUAGE_IDS, type LanguageId } from './detect.js';
+import { DIR_MODE, adminStateDir, writeFileAtomic } from './store.js';
+
+export const PROJECT_ID_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
+export const RESERVED_PROJECT_IDS: ReadonlySet<string> = new Set(['admin']);
+export const UI_PROFILE_PREFIX = 'p-';
+export const MAX_COMPONENTS = 50;
+export const MAX_DESCRIPTION = 500;
+export const MAX_COMPONENT_NAME = 64;
+
+/** The four scope rows of wizard step 3 (§5.1), in display order. */
+export const SCOPE_IDS = ['codeBugs', 'leaks', 'parts', 'infraCode'] as const;
+export type ScopeId = (typeof SCOPE_IDS)[number];
+
+/** §3.4: scope row → scanners. */
+export const SCOPE_SCANNERS: Readonly<Record<ScopeId, readonly ScannerChoice[]>> = {
+  codeBugs: ['semgrep'],
+  leaks: ['gitleaks'],
+  parts: ['npm_audit', 'trivy_fs'],
+  infraCode: ['checkov', 'trivy_config', 'zizmor'],
+};
+
+export function profileName(id: string): string {
+  return UI_PROFILE_PREFIX + id;
+}
+
+export type ProjectSource = { kind: 'path'; path: string; realPath: string } | { kind: 'url'; url: string };
+
+export interface ProjectComponent {
+  name: string;
+  path: string;
+  languages: LanguageId[];
+}
+
+export interface ProjectRecord {
+  id: string;
+  description: string;
+  source: ProjectSource;
+  components: ProjectComponent[];
+  scope: ScopeId[];
+  scanners: ScannerChoice[];
+  createdAt: string;
+}
+
+/** The scope rows that are on by default: a row is on when recommendScanners picked one of its scanners. */
+export function scopeFromScanners(recommended: readonly ScannerChoice[]): ScopeId[] {
+  return SCOPE_IDS.filter((s) => SCOPE_SCANNERS[s].some((x) => recommended.includes(x)));
+}
+
+/**
+ * Scanners of the chosen rows, in config order. `npm_audit` needs a lockfile (it fails without one),
+ * so it is kept only when the facts say there is one; unknown facts drop it.
+ */
+export function scannersForScope(scope: readonly ScopeId[], facts: ProjectFacts | null): ScannerChoice[] {
+  const set = new Set<ScannerChoice>();
+  for (const s of scope) for (const x of SCOPE_SCANNERS[s]) set.add(x);
+  if (!facts?.npmLockfile) set.delete('npm_audit');
+  return ALL_SCANNERS.filter((x) => set.has(x));
+}
+
+export function projectsDir(stateDir: string): string {
+  return join(adminStateDir(stateDir), 'projects');
+}
+
+export function projectFiles(stateDir: string, id: string): { json: string; yaml: string } {
+  const dir = projectsDir(stateDir);
+  return { json: join(dir, `${id}.json`), yaml: join(dir, `${id}.yaml`) };
+}
+
+/** The generated config: one local profile p-<id>, issues off, state and reports from the environment. */
+export function renderProjectConfig(rec: Pick<ProjectRecord, 'id' | 'source' | 'scanners'>): string {
+  const answers = {
+    targetPath: rec.source.kind === 'path' ? rec.source.realPath : '.',
+    scanners: rec.scanners,
+    issues: false,
+    repoUrl: rec.source.kind === 'url' ? rec.source.url : null,
+  };
+  return (
+    `# Written by the secpatrol admin UI for project ${rec.id}. Do not edit; the admin writes it again.\n` +
+    `# The state dir and the report dir come from SECSCAN_STATE_DIR and SECSCAN_OUT_DIR of each run.\n` +
+    `version: 1\n\nprofiles:\n` +
+    renderProfile(profileName(rec.id), answers)
+  );
+}
+
+export type ConfigCheck = { ok: true; yaml: string } | { ok: false; reason: 'config_invalid' };
+
+/** Renders and validates the config with parseConfig (§3.4); the profile must be p-<id> with issues off. */
+export function buildProjectConfig(rec: Pick<ProjectRecord, 'id' | 'source' | 'scanners'>): ConfigCheck {
+  const yaml = renderProjectConfig(rec);
+  const parsed = parseConfig(yaml);
+  if (!parsed.ok || !parsed.config) return { ok: false, reason: 'config_invalid' };
+  const names = Object.keys(parsed.config.profiles);
+  const profile = getProfile(parsed.config, profileName(rec.id));
+  if (names.length !== 1 || !profile || profile.notify.github_issue.enabled !== false) return { ok: false, reason: 'config_invalid' };
+  return { ok: true, yaml };
+}
+
+// ---------------------------------------------------------------- input validation
+
+export type ProjectField = 'id' | 'description' | 'components' | 'scope';
+
+export interface ProjectInput {
+  id: string;
+  description: string;
+  components: ProjectComponent[];
+  scope: ScopeId[];
+}
+
+/** Checks the untrusted wizard fields; returns the clean values or the names of the bad fields. */
+export function validateProjectInput(body: Record<string, unknown>): { ok: true; value: ProjectInput } | { ok: false; fields: ProjectField[] } {
+  const bad: ProjectField[] = [];
+  const id = typeof body.id === 'string' ? body.id : '';
+  if (!PROJECT_ID_RE.test(id) || RESERVED_PROJECT_IDS.has(id)) bad.push('id');
+  const description = body.description === undefined || body.description === null ? '' : body.description;
+  if (typeof description !== 'string' || description.length > MAX_DESCRIPTION || /[\0\r\n]/.test(description)) bad.push('description');
+
+  const comps: ProjectComponent[] = [];
+  const rawComps = body.components;
+  if (!Array.isArray(rawComps) || rawComps.length === 0 || rawComps.length > MAX_COMPONENTS) bad.push('components');
+  else {
+    const names = new Set<string>();
+    let ok = true;
+    for (const c of rawComps) {
+      if (!c || typeof c !== 'object') { ok = false; break; }
+      const o = c as Record<string, unknown>;
+      const name = typeof o.name === 'string' ? o.name.trim() : '';
+      const path = typeof o.path === 'string' ? o.path.trim() : '';
+      const langs = Array.isArray(o.languages) ? o.languages : [];
+      const langOk = langs.length > 0 && langs.every((l) => typeof l === 'string' && (LANGUAGE_IDS as readonly string[]).includes(l));
+      const pathOk = path.length > 0 && path.length <= 512 && !path.startsWith('/') && !/[\0\\]/.test(path) && !path.split('/').includes('..');
+      const nameOk = name.length > 0 && name.length <= MAX_COMPONENT_NAME && !/[\0\r\n]/.test(name);
+      if (!nameOk || !pathOk || !langOk || names.has(name)) { ok = false; break; }
+      names.add(name);
+      comps.push({ name, path, languages: LANGUAGE_IDS.filter((l) => (langs as string[]).includes(l)) });
+    }
+    if (!ok) bad.push('components');
+  }
+  const rawScope = body.scope;
+  const scope: ScopeId[] = [];
+  if (!Array.isArray(rawScope) || rawScope.length === 0 || !rawScope.every((s) => typeof s === 'string' && (SCOPE_IDS as readonly string[]).includes(s))) bad.push('scope');
+  else scope.push(...SCOPE_IDS.filter((s) => (rawScope as string[]).includes(s)));
+  if (bad.length) return { ok: false, fields: bad };
+  return { ok: true, value: { id, description: description as string, components: comps, scope } };
+}
+
+// ---------------------------------------------------------------- store
+
+export type CreateResult = { ok: true; project: ProjectRecord } | { ok: false; error: 'exists' | 'config_invalid' };
+
+/** Project files of one state dir. Creates run one at a time, so two creates of one id cannot both win. */
+export class ProjectStore {
+  private tail: Promise<unknown> = Promise.resolve();
+
+  constructor(readonly stateDir: string, private readonly now: () => number = () => Date.now()) {}
+
+  /** §3.3: an id is taken when its record exists, or when /state/p-<id>/ exists without a record. */
+  isTaken(id: string): boolean {
+    return existsSync(projectFiles(this.stateDir, id).json) || existsSync(join(this.stateDir, profileName(id)));
+  }
+
+  create(input: ProjectInput, source: ProjectSource, facts: ProjectFacts | null): Promise<CreateResult> {
+    const run = async (): Promise<CreateResult> => {
+      if (this.isTaken(input.id)) return { ok: false, error: 'exists' };
+      const rec: ProjectRecord = {
+        id: input.id,
+        description: input.description,
+        source,
+        components: input.components,
+        scope: input.scope,
+        scanners: scannersForScope(input.scope, facts),
+        createdAt: new Date(this.now()).toISOString(),
+      };
+      if (rec.scanners.length === 0) return { ok: false, error: 'config_invalid' };
+      const cfg = buildProjectConfig(rec);
+      if (!cfg.ok) return { ok: false, error: 'config_invalid' };
+      const dir = projectsDir(this.stateDir);
+      mkdirSync(dir, { recursive: true, mode: DIR_MODE });
+      const files = projectFiles(this.stateDir, rec.id);
+      // The YAML first, the record last: a project exists only once both are on disk.
+      writeFileAtomic(files.yaml, cfg.yaml);
+      writeFileAtomic(files.json, JSON.stringify(rec, null, 2) + '\n');
+      return { ok: true, project: rec };
+    };
+    const next = this.tail.then(run, run);
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+
+  get(id: string): ProjectRecord | null {
+    if (!PROJECT_ID_RE.test(id)) return null;
+    const f = projectFiles(this.stateDir, id).json;
+    if (!existsSync(f)) return null;
+    try {
+      const v = JSON.parse(readFileSync(f, 'utf8')) as ProjectRecord;
+      return v && v.id === id ? v : null;
+    } catch {
+      return null;
+    }
+  }
+
+  list(): ProjectRecord[] {
+    const dir = projectsDir(this.stateDir);
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return [];
+    }
+    return names
+      .filter((n) => n.endsWith('.json'))
+      .map((n) => this.get(n.slice(0, -5)))
+      .filter((p): p is ProjectRecord => p !== null)
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }
+}
+
+// ---------------------------------------------------------------- detection results kept for the create step
+
+export interface Detection {
+  source: ProjectSource;
+  facts: ProjectFacts;
+  expiresAt: number;
+}
+
+export const DETECTION_TTL_MS = 30 * 60 * 1000;
+export const MAX_DETECTIONS = 100;
+
+/**
+ * What /api/detect found, kept in memory for the create step under a random id, so the scanners of a
+ * project come from the server's own detection, not from values the browser sends back.
+ */
+export class DetectionCache {
+  private readonly items = new Map<string, Detection>();
+  constructor(private readonly now: () => number = () => Date.now()) {}
+
+  put(source: ProjectSource, facts: ProjectFacts): string {
+    const t = this.now();
+    for (const [k, v] of this.items) if (v.expiresAt <= t) this.items.delete(k);
+    while (this.items.size >= MAX_DETECTIONS) this.items.delete(this.items.keys().next().value as string);
+    const id = randomBytes(16).toString('hex');
+    this.items.set(id, { source, facts, expiresAt: t + DETECTION_TTL_MS });
+    return id;
+  }
+
+  get(id: unknown): Detection | null {
+    if (typeof id !== 'string') return null;
+    const d = this.items.get(id);
+    if (!d || d.expiresAt <= this.now()) return null;
+    return d;
+  }
+}
+
+export function sameSource(a: ProjectSource, b: ProjectSource): boolean {
+  if (a.kind === 'path' && b.kind === 'path') return a.realPath === b.realPath;
+  if (a.kind === 'url' && b.kind === 'url') return a.url === b.url;
+  return false;
+}

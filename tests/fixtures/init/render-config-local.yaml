@@ -1,0 +1,52 @@
+# secscan.yaml — written by `secscan init`. Check it any time with: secscan validate
+# Secrets are never written here: fields ending in _env hold the NAME of an environment variable.
+# Everything below costs $0 (free scanners only, AI off, no DAST).
+version: 1
+
+profiles:
+  default:
+    target:
+      repo:
+        path: "../app"
+        url: null
+        branch: null
+        token_env: null
+      aws: { role_arn_env: null, external_id_env: null }
+      urls: []
+    scanners:
+      npm_audit:    { enabled: false }  # Node dependency advisories
+      semgrep:      { enabled: true, rulesets: [p/security-audit, p/default] }  # static analysis
+      gitleaks:     { enabled: true }  # committed secrets
+      trivy_fs:     { enabled: false }  # vulnerable packages and secrets in files
+      zizmor:       { enabled: true }  # GitHub Actions workflow audit
+      checkov:      { enabled: true }  # IaC misconfiguration
+      trivy_config: { enabled: false }  # IaC / Dockerfile misconfiguration
+      terraformer:  { enabled: false }
+      prowler:      { enabled: false }
+      zap:          { enabled: false }
+      nuclei:       { enabled: false }
+      strix:        { enabled: false }
+      hexstrike:    { enabled: false }
+    allowlist: { hosts: [], allow_non_local: false, reason: null, expires: null }
+    ai:
+      enabled: false        # AI re-check is off: $0. See the README to turn it on.
+      provider: deepseek
+      model: null
+      api_key_env: null
+      base_url: null
+      reverify: true
+    report:
+      formats: [markdown, sarif]
+      out_dir: ./secscan-out
+    store:
+      kind: local           # reports in ./secscan-out, the baseline in ./.secscan-state
+      git: { repo: null, branch: state, token_env: null, path_prefix: secpatrol }
+    notify:
+      github_issue:
+        enabled: false
+        repo: null          # null = the scanned repository
+        token_env: SECPATROL_ISSUE_TOKEN
+      slack: { enabled: false, webhook_env: null }
+      email: { enabled: false }
+      defectdojo: { enabled: false, url: null, token_env: null }
+    state_dir: null

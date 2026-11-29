@@ -15,7 +15,8 @@
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:e2e": "vitest run tests/e2e",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.browser.json",
+    "gen:admin-ui": "node admin-ui/build.mjs"
   },
   "dependencies": {
     "commander": "^14.0.2",
