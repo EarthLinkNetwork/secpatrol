@@ -1,0 +1,115 @@
+# ADR-0010: scanner の子プロセスの隔離（環境変数の allowlist・検査対象の設定を読まない）
+
+- Status: Accepted
+- Date: 2026-11-12
+- Related: ADR-0001（scanner の選定）、ADR-0002（版の固定）、ADR-0006（秘密の redaction）
+- 背景（脅威の想定）: 1 つの job で多数の repo を検査する構成では、隔離が無いと次の穴が生じる。
+  - checkov は検査対象の `.checkov.yaml` を読み、その `external-checks-dir` で対象 repo の Python を import する。
+    その Python は scanner の環境変数（clone の token・issue/reports の token・秘密の管理ツールの token）を読める。
+  - trivy は検査対象の `trivy.yaml` を読み、その `rego.check` で対象 repo の Rego を読み込む。Rego は
+    `opa.runtime().env` で環境変数を読み、`http.send` で外へ送れる。
+  - つまり隔離が無ければ、「検査される repo に push できる人」が検査の job の token を持ち出せる。
+
+## 決定
+
+scanner ごとの継ぎ当てではなく、次の 2 つを scanner 起動の 1 箇所（`src/core/exec.ts` の executor と
+`src/cspm/prowler-runner.ts`、どちらも `src/core/scanner-env.ts` を通す）で強制する。
+
+1. **子プロセスの環境は allowlist から作る**（親の環境を渡さない）。
+   - 渡すのは `BASE_ENV_PASSTHROUGH`（PATH・LANG/LC_*・TZ・proxy の変数・CA の path）だけ。
+   - `HOME`・`TMPDIR`・`XDG_*` は scanner ごとの使い捨ての scratch dir を指す（実行後に消す）。
+     user の `~/.checkov.yaml`・`~/.npmrc` なども読まれない。
+   - それ以外は scanner が必要と宣言したものだけ足す: trivy は DB/check の mirror と offline の設定、
+     cache dir（運用者の cache を指す・毎回 DB を落とし直さないため）。nuclei は `NUCLEI_TEMPLATES_DIR`。
+     prowler は AWS の資格 3 つ（`AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY`・`AWS_SESSION_TOKEN`）と、
+     既存の設定ファイル/IMDS の無効化だけ。
+   - `GITHUB_TOKEN`・`GH_TOKEN`・`SECPATROL_*`・秘密の管理ツールの token の変数・`GIT_CONFIG_*`・`NODE_OPTIONS`・
+     tool の設定を指す変数（`GITLEAKS_CONFIG`・`TRIVY_CONFIG`・`BC_API_KEY` など）は子に届かない。
+2. **scanner は検査対象の tree から tool の設定を読まない**。版は ADR-0002 の固定版で `--help`・source を見て確かめた。
+
+   | scanner | 対象 repo の設定 | 塞ぎ方 |
+   |---|---|---|
+   | checkov 3.4.1 | `.checkov.yaml`/`.checkov.yml`（`-d` の dir・cwd・HOME から探す。`external-checks-dir` で Python を実行できる） | cwd と HOME を scratch dir にし、対象は 1 token の `--directory=<絶対 path>` で渡す（探索は `-d`/`--directory` の単独 token しか見ない: `checkov/common/util/config_utils.py`）。`--external-checks-*` は渡さない |
+   | trivy 0.76.1（`fs`・`config`） | `trivy.yaml`（`rego.check` で Rego を読む）・`.trivyignore`・`trivy-secret.yaml` | `--config` に secpatrol の空の設定 `{}`、`--ignorefile` に空のファイル、`--secret-config` に存在しない path（組み込みの規則を使う）を scratch dir に置いて渡す |
+   | gitleaks 8.24.3 | `.gitleaks.toml`・`.gitleaksignore`（検査結果を隠せる） | scratch dir から起動し、`--source` に repo の git dir（`.git`・worktree なら gitfile の `gitdir:` の先）を渡す。gitleaks は `<source>/.gitleaksignore` を `--gitleaks-ignore-path` と関係なく読むため、working tree ではなく push で中身を置けない git dir を指す（履歴は同じなので検出と path は変わらない）。加えて `--config` に secpatrol の設定（`[extend] useDefault = true`＝組み込みの規則）、`--gitleaks-ignore-path` に空の dir。運用者の opt-in（下記）が無い限り |
+   | zizmor 1.31.1 | `zizmor.yml`・`.github/zizmor.yml`（audit を止められる） | `--no-config` |
+   | semgrep 1.183.0 | `.semgrep.yml` 等 | 既に `--config <profile の ruleset>` を明示しており、tree の規則は読まない（変更なし） |
+   | npm/pnpm/yarn audit | `.npmrc`（registry の差し替え）・`.yarnrc` の `yarn-path`/`.yarnrc.yml` の `yarnPath`（repo の JS を実行）・`.pnpmfile.cjs`・`package.json` の `packageManager`・`pnpm.auditConfig`（ignoreCves 等） | scratch dir に `package.json`（`packageManager` と `pnpm.auditConfig` を除く）と lockfile だけを写し、そこで実行する。symlink の lockfile は写さない |
+
+3. **運用者の opt-in**: `scanners.gitleaks.use_repo_config: true`（既定 `false`）の時だけ、gitleaks は対象 repo の
+   `.gitleaks.toml`/`.gitleaksignore` を読む。どちらも正規表現と path の一覧で code を実行しないため、opt-in を残す。
+   checkov・trivy の repo 側の設定は code（Python・Rego）を動かせるため、opt-in を用意しない。
+4. **テスト**: `tests/unit/scanner-isolation.test.ts`。
+   - 全 scanner（`SCANNER_CMDS` の全件）を shim で起動し、植えた `SECPATROL_TEST_CANARY`・`GITHUB_TOKEN` などが
+     子の環境に無いこと、HOME が scratch であること、各 tool の設定を無効にする引数が付くことを確かめる。
+     新しい scanner を足すと網羅の確認が落ちる。
+   - 実 tool が PATH にある時は、悪意のある設定を置いた repo で実際に走らせ、checkov の external check が動かない・
+     trivy の Rego が評価されない・gitleaks/zizmor の repo の設定で結果が消えないことを確かめる
+     （unit の CI には scanner が無いので skip される。固定版を PATH に置いて手元で回す）。
+
+## 保証すること
+
+- secscan が起動する scanner の子プロセス（上の表の全部・nuclei・prowler とその python3 の補助）の環境に、
+  allowlist と scanner の宣言以外の親の変数が入らないこと。
+- 上の表の tool が、検査対象の tree にある自分の設定ファイルを読まないこと（gitleaks の opt-in を除く）。
+
+## 保証しないこと
+
+- **これは sandbox ではない**。scanner は今も信用できない内容（Terraform・YAML・lockfile・source）を parse する。
+  parser の bug などで scanner の中で code が動けば、同じ user で動いている以上、親の secscan の環境
+  （Linux の `/proc/<親の pid>/environ` など）や、その user が読めるファイルに手が届きうる。
+  防いでいるのは「設定ファイルを置くだけで token を読める」経路で、任意の code の実行の封じ込めではない。
+  封じ込めが要る時は、scanner を別の user・container・network の制限の下で動かす（範囲外）。
+- 内容に書く抑止（`# checkov:skip=`・`gitleaks:allow`・`# nosemgrep`・`.semgrepignore`・`.gitignore`）は、
+  tool の仕様として今も効く。repo に push できる人は、自分の書いた行の検出を抑えられる。
+- semgrep の ruleset に相対 path を書くと、対象 repo の中を指す（cwd が repo のため）。profile は運用者のもの
+  なので、その指定は運用者の判断として扱う。
+- 運用者の `~/.gitconfig`（`safe.directory` など）は scanner が呼ぶ git に効かない（HOME が scratch のため）。
+  別の uid が持つ checkout を手元で検査して git が拒めば、その scanner は FAILED になる（黙って通らない）。
+- monorepo の npm/pnpm workspace は、写すのが root の manifest と lockfile だけのため、tool によっては
+  audit できず FAILED になりうる（隠れて「0 件」にはならない）。
+- 結果の保存の git（`src/core/store.ts`）は scanner ではなく、この ADR の範囲外（運用者の private repo を相手にし、
+  token は argv にも URL にも出さない既存の扱いのまま）。検査対象の `git clone` は Amendment 1 で範囲に入れた。
+- 固定版以外の tool の版での挙動（版を上げる時は ADR-0002 の手順で、この表の flag を `--help`/source で確かめ直す）。
+
+## 受け入れる限界
+
+- checkov の `.checkov.yaml` の探索を避ける方法は「`--directory=` の 1 token 形式」という実装の詳細に依る。
+  版を上げた時に崩れたら、part 2 の実 tool のテストが落ちる（その版を PATH に置いて回すこと）。
+- trivy の cache は scratch ではなく運用者の cache dir を使う（毎回の DB の取得を避ける）。cache を書き換えられる
+  のは scanner の中で code が動いた時だけで、それは上の「保証しないこと」に含まれる。
+- zizmor の online audit は token が渡らないため動かない（今までも scan の step の環境に GitHub の token は無かった）。
+- nuclei を container の外で `NUCLEI_TEMPLATES_DIR` 無しに動かすと、HOME の `~/nuclei-templates` は見えない
+  （container は `NUCLEI_TEMPLATES_DIR` を設定済み）。
+- proxy の URL に資格を埋めている環境では、その URL は scanner に見える（proxy を使うのに必要なため）。
+
+## Amendment 1（2026-11-12）: 検査対象の `git clone` の隔離
+
+- 背景: `resolveRepoTarget` は対象 repo を clone する git を親の環境のまま、
+  host を限らない `http.extraHeader`（clone の token）で動かしていた。runner に git-lfs が global に入っていれば、
+  対象 repo の `.lfsconfig` の URL へ LFS の取得が token つきで飛ぶ。runner の global/system の git 設定
+  （`url.<x>.insteadOf`・credential helper）や、親の環境の `GIT_CONFIG_PARAMETERS` も clone に効いていた。
+- 決定: clone を 1 箇所（`src/core/exec.ts` の `buildCloneInvocation`・`resolveRepoTarget` が使う）で次の形にする。
+  - 環境は scanner と同じ allowlist（`buildScannerEnv`・HOME は使い捨ての scratch）に、`GIT_CONFIG_NOSYSTEM=1`・
+    `GIT_CONFIG_GLOBAL=/dev/null`・`GIT_LFS_SKIP_SMUDGE=1`・`GIT_TERMINAL_PROMPT=0` を足したもの。
+    CA の path（`GIT_SSL_CAINFO`/`GIT_SSL_CAPATH`）と proxy の変数は通す。
+  - `-c protocol.allow=never -c protocol.https.allow=always`（https 以外の transport を使わない）・
+    `-c http.followRedirects=false`・`-c credential.helper=`・`-c filter.lfs.smudge= -c filter.lfs.process=
+    -c filter.lfs.required=false`・`--no-recurse-submodules`。URL の前に `--`。
+  - token は `http.https://<target の host[:port]>/.extraHeader` として `GIT_CONFIG_*` の環境変数で渡す
+    （argv・URL・エラー文に出さない扱いは保つ）。git は URL がその scheme・host・port に一致する要求にだけ付ける。
+  - `target.repo.url` は `https://` だけを受け付ける（それ以外は git を起動する前に失敗）。
+- 保証すること: clone の token は `target.repo.url` の host（scheme が https で host と port が同じ URL）にだけ送られる。
+  対象 repo の `.lfsconfig`・`.gitmodules`、runner の global/system の git 設定、親の環境の git 変数は、
+  token の送り先を変えられない。
+- 保証しないこと: 同じ host の別の path（例: github.com の別 repo）への要求には header が付きうる
+  （clone が自分から行うのは target の URL への要求だけで、submodule と redirect は辿らない）。
+  結果の保存の git（`store.ts`）は対象外のまま。git 自体の bug。
+- 受け入れる限界: redirect を辿らないため、名前を変えた repo の古い URL は clone に失敗する（黙って通らず、
+  `git clone failed` で止まる。URL を直す）。`http://`・ssh 形式・local path を `url` に書いていた設定は失敗する
+  （local の検査は `target.repo.path` を使う）。
+- テスト: `tests/unit/clone-isolation.test.ts` — 組み立てた argv/env の検査、実 git の `config --get-urlmatch` で
+  header が target の host にだけ付くこと（`.lfsconfig`・submodule の host・port 違い・look-alike には付かない）、
+  global に git-lfs の filter を入れた runner で悪意のある fixture を実際に clone して filter が動かず submodule も
+  取らないこと（旧来の clone では filter が動くことを対照として確かめる）、`resolveRepoTarget` が記録用の
+  `git` shim をこの形で起動すること。network は使わない。

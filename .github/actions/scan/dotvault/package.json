@@ -1,0 +1,8 @@
+{
+  "name": "secpatrol-dotvault-pin",
+  "private": true,
+  "description": "Pinned dotvault CLI for .github/actions/scan. Installed with npm ci --ignore-scripts.",
+  "dependencies": {
+    "@earthlink/dotvault": "0.18.1"
+  }
+}

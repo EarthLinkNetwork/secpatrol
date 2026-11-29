@@ -1,0 +1,7 @@
+# supercronic crontab (SDD §9). Field order: min hour dom mon dow command.
+# The scheduled run uses --exit-zero-on-findings so a non-zero finding count does
+# not kill the scheduler; gating on new findings is the notify layer's job.
+# Targets are mounted read-only; state persists in the rw state volume.
+
+# Daily scan at 03:17 UTC (off the hour to avoid thundering-herd on shared infra).
+17 3 * * * secscan run --config /app/secscan.yaml --exit-zero-on-findings

@@ -1,0 +1,181 @@
+# secscan docker compose (SDD §9).
+#
+# Services:
+#   secscan       one-shot SAST/dependency run (compose entrypoint for a manual/CI scan)
+#   scheduler     long-running supercronic that fires `secscan run` on the crontab
+#   dashboard     one-shot: writes secscan-out/dashboard.html from the state volume (ADR-0008)
+#   secscan-dast  one-shot DAST run, confined to the internal dast-net (opt-in `dast` profile)
+#   zap           OWASP ZAP DAST engine (opt-in `dast` profile, add-on updates OFF)
+#   vuln-app      intentionally-vulnerable DAST target (opt-in `dast`/`e2e` profiles)
+#
+# Scan targets are mounted read-only; only the state and output volumes are rw.
+# DAST services sit on an internal (egress-restricted) network per ADR-0003.
+
+x-image: &secscan-image
+  # Built from docker/Dockerfile at the repo root. For production use, build the
+  # image yourself and replace this with a digest-pinned reference to it.
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+
+services:
+  secscan:
+    <<: *secscan-image
+    init: true
+    read_only: true
+    user: "10001:10001"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SECSCAN_STATE_DIR: /state
+      # /app is read-only, so reports must go to the rw volume, not the config's ./secscan-out.
+      SECSCAN_OUT_DIR: /scan-out
+      SECPATROL_ISSUE_TOKEN: ${SECPATROL_ISSUE_TOKEN:-}
+    volumes:
+      - ${SECSCAN_CONFIG_FILE:-./secscan.yaml}:/app/secscan.yaml:ro
+      - ${SCAN_TARGET:-..}:/scan/target:ro
+      - secscan-state:/state
+      - secscan-out:/scan-out
+    tmpfs:
+      - /tmp
+    command: ["run", "--config", "/app/secscan.yaml"]
+    networks:
+      - secscan-net
+
+  scheduler:
+    <<: *secscan-image
+    init: true
+    read_only: true
+    user: "10001:10001"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SECSCAN_STATE_DIR: /state
+      SECSCAN_OUT_DIR: /scan-out
+      SECPATROL_ISSUE_TOKEN: ${SECPATROL_ISSUE_TOKEN:-}
+    volumes:
+      - ${SECSCAN_CONFIG_FILE:-./secscan.yaml}:/app/secscan.yaml:ro
+      - ./crontab:/app/crontab:ro
+      - ${SCAN_TARGET:-..}:/scan/target:ro
+      - secscan-state:/state
+      - secscan-out:/scan-out
+    tmpfs:
+      - /tmp
+    entrypoint: ["/usr/local/bin/supercronic"]
+    command: ["-passthrough-logs", "/app/crontab"]
+    networks:
+      - secscan-net
+
+  dashboard:
+    # One static HTML page over every profile in the state volume (ADR-0008). Reads the state
+    # volume read-only, writes only /scan-out/dashboard.html, and has no network at all.
+    <<: *secscan-image
+    init: true
+    read_only: true
+    user: "10001:10001"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      - secscan-state:/state:ro
+      - secscan-out:/scan-out
+    tmpfs:
+      - /tmp
+    network_mode: none
+    command: ["dashboard", "--store", "/state", "--out", "/scan-out/dashboard.html"]
+
+  secscan-dast:
+    # Runs the `dast` profile against vuln-app. Attached ONLY to the internal,
+    # egress-less dast-net (ADR-0003): even a misconfigured target URL cannot
+    # reach the public internet from this container.
+    <<: *secscan-image
+    init: true
+    read_only: true
+    user: "10001:10001"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    profiles: ["dast"]
+    environment:
+      SECSCAN_STATE_DIR: /state
+      # ZAP daemon REST endpoint on dast-net. When set, the zap scanner drives the
+      # live daemon (src/dast/zap-runner.ts); when unset it honestly skips with a
+      # "ZAP daemon unavailable" reason instead of silently reporting success.
+      ZAP_API_URL: http://zap:8090
+      SECSCAN_OUT_DIR: /scan-out
+      SECPATROL_ISSUE_TOKEN: ${SECPATROL_ISSUE_TOKEN:-}
+    volumes:
+      - ${SECSCAN_CONFIG_FILE:-./secscan.yaml}:/app/secscan.yaml:ro
+      - ${SCAN_TARGET:-..}:/scan/target:ro
+      - secscan-state:/state
+      - secscan-out:/scan-out
+    tmpfs:
+      - /tmp
+    command: ["run", "--config", "/app/secscan.yaml", "--profile", "dast"]
+    depends_on:
+      - vuln-app
+      - zap
+    networks:
+      - dast-net
+
+  zap:
+    # OWASP ZAP stable, digest-pinned (ADR-0002). Add-on auto-update disabled.
+    image: ghcr.io/zaproxy/zaproxy:stable@sha256:030d3df57735dacbb83464854758e674dd9ad01d79d12a129a8e58b1fd384238
+    profiles: ["dast"]
+    read_only: true
+    user: "10001:10001"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    command:
+      - zap.sh
+      - -daemon
+      - -host
+      - 0.0.0.0
+      - -port
+      - "8090"
+      - -config
+      - api.disablekey=true
+      - -config
+      - start.checkForUpdates=false
+      - -config
+      - autoupdate.installAddonsOnStart=false
+    networks:
+      - dast-net
+
+  vuln-app:
+    # Intentionally-vulnerable localhost DAST target (e2e-targets/vuln-app).
+    build:
+      context: ../e2e-targets/vuln-app
+      dockerfile_inline: |
+        FROM node:22-bookworm-slim@sha256:9f0dde62d10e7ff7a310ecaebd66225f6b46c17e6cb778449a77b05d3541bea2
+        WORKDIR /app
+        COPY package.json ./
+        RUN npm install --omit=dev
+        COPY server.js ./
+        USER node
+        EXPOSE 3000
+        CMD ["node", "server.js"]
+    profiles: ["dast", "e2e"]
+    environment:
+      PORT: "3000"
+    networks:
+      - dast-net
+
+volumes:
+  secscan-state:
+  secscan-out:
+
+networks:
+  secscan-net:
+    driver: bridge
+  dast-net:
+    # ADR-0003: DAST traffic is confined; no egress to the public internet.
+    internal: true

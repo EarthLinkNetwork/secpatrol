@@ -1,0 +1,211 @@
+[
+  {
+    "activity_id": 1,
+    "activity_name": "Create",
+    "category_name": "Findings",
+    "category_uid": 2,
+    "class_name": "Detection Finding",
+    "class_uid": 2004,
+    "cloud": {
+      "account": { "name": "fixture-account", "type": "AWS Account", "type_id": 10, "uid": "123456789012" },
+      "provider": "aws",
+      "region": "us-east-1"
+    },
+    "finding_info": {
+      "created_time": 1762140000,
+      "desc": "Ensure S3 buckets have a public access block configured.",
+      "title": "S3 buckets should block public access",
+      "types": ["Infrastructure Security"],
+      "uid": "prowler-aws-s3_bucket_public_access_block-123456789012-us-east-1-fixture-logs-bucket"
+    },
+    "message": "S3 Bucket fixture-logs-bucket does not have a public access block configured.",
+    "metadata": {
+      "event_code": "s3_bucket_public_access_block",
+      "product": { "name": "Prowler", "uid": "prowler", "vendor_name": "Prowler", "version": "5.4.0" },
+      "version": "1.4.0"
+    },
+    "resources": [
+      {
+        "cloud_partition": "aws",
+        "data": {
+          "details": "NEVER-IN-REPORTS: full resource dump (bucket policy, ACLs, tags) — must never leave the runner (ADR-0006)"
+        },
+        "group": { "name": "s3" },
+        "labels": [],
+        "name": "fixture-logs-bucket",
+        "region": "us-east-1",
+        "type": "AwsS3Bucket",
+        "uid": "arn:aws:s3:::fixture-logs-bucket"
+      }
+    ],
+    "severity": "High",
+    "severity_id": 4,
+    "status": "New",
+    "status_code": "FAIL",
+    "status_detail": "S3 Bucket fixture-logs-bucket does not have a public access block configured.",
+    "status_id": 1,
+    "time": 1762140000,
+    "time_dt": "2026-11-03T03:20:00.000000",
+    "type_name": "Detection Finding: Create",
+    "type_uid": 200401
+  },
+  {
+    "activity_id": 1,
+    "activity_name": "Create",
+    "category_name": "Findings",
+    "category_uid": 2,
+    "class_name": "Detection Finding",
+    "class_uid": 2004,
+    "cloud": {
+      "account": { "name": "fixture-account", "type": "AWS Account", "type_id": 10, "uid": "123456789012" },
+      "provider": "aws",
+      "region": "us-east-1"
+    },
+    "finding_info": {
+      "created_time": 1762140000,
+      "desc": "Ensure hardware MFA is enabled for the root account.",
+      "title": "Hardware MFA should be enabled for the root account",
+      "types": ["IAM"],
+      "uid": "prowler-aws-iam_root_hardware_mfa_enabled-123456789012-us-east-1-root"
+    },
+    "message": "Hardware MFA is not enabled for the root account.",
+    "metadata": {
+      "event_code": "iam_root_hardware_mfa_enabled",
+      "product": { "name": "Prowler", "uid": "prowler", "vendor_name": "Prowler", "version": "5.4.0" },
+      "version": "1.4.0"
+    },
+    "resources": [
+      {
+        "cloud_partition": "aws",
+        "data": {
+          "details": "NEVER-IN-REPORTS: root credential report row — must never leave the runner (ADR-0006)"
+        },
+        "labels": [],
+        "name": "<root_account>",
+        "type": "AwsIamAccount",
+        "uid": "arn:aws:iam::123456789012:root"
+      }
+    ],
+    "severity": "Critical",
+    "severity_id": 5,
+    "status": "New",
+    "status_code": "FAIL",
+    "status_detail": "Hardware MFA is not enabled for the root account.",
+    "status_id": 1,
+    "time": 1762140000,
+    "time_dt": "2026-11-03T03:20:00.000000",
+    "type_name": "Detection Finding: Create",
+    "type_uid": 200401
+  },
+  {
+    "activity_id": 1,
+    "activity_name": "Create",
+    "category_name": "Findings",
+    "category_uid": 2,
+    "class_name": "Detection Finding",
+    "class_uid": 2004,
+    "cloud": {
+      "account": { "name": "fixture-account", "type": "AWS Account", "type_id": 10, "uid": "123456789012" },
+      "provider": "aws",
+      "region": "ap-northeast-1"
+    },
+    "finding_info": {
+      "created_time": 1762140000,
+      "desc": "Ensure no security group allows ingress from the internet to any port.",
+      "title": "Security groups should not allow ingress from 0.0.0.0/0 to any port",
+      "types": ["Infrastructure Security"],
+      "uid": "prowler-aws-ec2_securitygroup_allow_ingress_from_internet_to_any_port-123456789012-ap-northeast-1"
+    },
+    "message": "Security group allows ingress from 0.0.0.0/0 to any port.",
+    "metadata": {
+      "event_code": "ec2_securitygroup_allow_ingress_from_internet_to_any_port",
+      "product": { "name": "Prowler", "uid": "prowler", "vendor_name": "Prowler", "version": "5.4.0" },
+      "version": "1.4.0"
+    },
+    "resources": [
+      {
+        "cloud_partition": "aws",
+        "data": {
+          "details": "NEVER-IN-REPORTS: full security-group rule set — must never leave the runner (ADR-0006)"
+        },
+        "group": { "name": "ec2" },
+        "labels": [],
+        "name": "sg-fixture-open-all",
+        "region": "ap-northeast-1",
+        "type": "AwsEc2SecurityGroup",
+        "uid": "arn:aws:ec2:ap-northeast-1:123456789012:security-group/sg-0f1e2d3c4b5a69788"
+      },
+      {
+        "cloud_partition": "aws",
+        "data": {
+          "details": "NEVER-IN-REPORTS: full security-group rule set — must never leave the runner (ADR-0006)"
+        },
+        "labels": [],
+        "name": "sg-fixture-open-ssh",
+        "region": "ap-northeast-1",
+        "type": "AwsEc2SecurityGroup",
+        "uid": "arn:aws:ec2:ap-northeast-1:123456789012:security-group/sg-00112233445566778"
+      }
+    ],
+    "severity": "Medium",
+    "severity_id": 3,
+    "status": "New",
+    "status_code": "FAIL",
+    "status_detail": "Security group allows ingress from 0.0.0.0/0 to any port.",
+    "status_id": 1,
+    "time": 1762140000,
+    "time_dt": "2026-11-03T03:20:00.000000",
+    "type_name": "Detection Finding: Create",
+    "type_uid": 200401
+  },
+  {
+    "activity_id": 1,
+    "activity_name": "Create",
+    "category_name": "Findings",
+    "category_uid": 2,
+    "class_name": "Detection Finding",
+    "class_uid": 2004,
+    "cloud": {
+      "account": { "name": "fixture-account", "type": "AWS Account", "type_id": 10, "uid": "123456789012" },
+      "provider": "aws",
+      "region": "us-east-1"
+    },
+    "finding_info": {
+      "created_time": 1762140000,
+      "desc": "Ensure S3 buckets have server access logging enabled.",
+      "title": "S3 buckets should have server access logging enabled",
+      "types": ["Infrastructure Security"],
+      "uid": "prowler-aws-s3_bucket_server_access_logging_enabled-123456789012-us-east-1-fixture-logs-bucket"
+    },
+    "message": "S3 Bucket fixture-logs-bucket has server access logging enabled.",
+    "metadata": {
+      "event_code": "s3_bucket_server_access_logging_enabled",
+      "product": { "name": "Prowler", "uid": "prowler", "vendor_name": "Prowler", "version": "5.4.0" },
+      "version": "1.4.0"
+    },
+    "resources": [
+      {
+        "cloud_partition": "aws",
+        "data": {
+          "details": "NEVER-IN-REPORTS: bucket logging configuration — must never leave the runner (ADR-0006)"
+        },
+        "group": { "name": "s3" },
+        "labels": [],
+        "name": "fixture-logs-bucket",
+        "region": "us-east-1",
+        "type": "AwsS3Bucket",
+        "uid": "arn:aws:s3:::fixture-logs-bucket"
+      }
+    ],
+    "severity": "Low",
+    "severity_id": 2,
+    "status": "New",
+    "status_code": "PASS",
+    "status_detail": "S3 Bucket fixture-logs-bucket has server access logging enabled.",
+    "status_id": 1,
+    "time": 1762140000,
+    "time_dt": "2026-11-03T03:20:00.000000",
+    "type_name": "Detection Finding: Create",
+    "type_uid": 200401
+  }
+]

@@ -1,0 +1,31 @@
+{
+  "name": "secscan",
+  "version": "0.1.0",
+  "description": "Periodic security scanning CLI: SAST, secrets, SCA, CI, IaC, cloud, DAST and AI review with normalized reports and run-to-run diffs",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "secscan": "./dist/cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:e2e": "vitest run tests/e2e",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "commander": "^14.0.2",
+    "yaml": "^2.8.1",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.1",
+    "playwright": "1.65.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.0"
+  }
+}

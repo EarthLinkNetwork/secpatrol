@@ -1,0 +1,71 @@
+# 一般利用者向け: 自分の repo を secpatrol で検査する利用例。
+#
+# secpatrol を同梱せず、別 repo の composite action を SHA 固定の `uses:` で呼ぶ形
+# (`EarthLinkNetwork/secpatrol/.github/actions/<name>@<SHA>`)。build action は
+# 呼び出し側の workspace ではなく action 自身の source ツリー ($GITHUB_ACTION_PATH)
+# を build するので、呼び出し側に secpatrol の package.json は不要。
+#
+# この例は「自分の repo を検査する」ケース: scan job で自 repo を checkout し、
+# config (target.repo.path: .) で checkout 自体を検査する。対象 repo の読み取り PAT は
+# 要らない (require-target-token: 'false')。issue 通知と state ブランチへの書き込みは
+# job の github.token で行う。
+name: secpatrol scan (external)
+on:
+  schedule:
+    - cron: '20 21 * * *' # daily (UTC); adjust to your time zone
+  workflow_dispatch: {}
+concurrency:
+  group: secpatrol-scan
+  cancel-in-progress: false
+permissions: {} # 権限は job ごとに最小で宣言する
+
+# ⚠️ ADR-0002: 下の @<SHA> は secpatrol の release commit の 40 桁 SHA に固定すること。
+# tag/branch 参照 (@v1 等) は不可。pin した版と build/scan の node-version は一致させる。
+# 動かす runner (README の "Where the jobs run" / 「job を動かす runner」):
+#   repo の変数 SECPATROL_RUNS_ON が無ければ GitHub の ubuntu-latest (public の repo は無料・
+#   private の repo は GitHub の無料枠を使う)。自前の runner で動かすなら、変数に runs-on の値を
+#   JSON で入れる (例: '["self-hosted","linux","x64"]')。build と scan は同じ値で動く。
+#   public の repo を自前の runner に向けないこと (fork からの PR があなたの機械でコードを動かせる)。
+jobs:
+  build:
+    # build job は secrets も id-token も持たない。
+    runs-on: ${{ fromJSON(vars.SECPATROL_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      # 自 repo の checkout は不要: build は action 自身の source を build する。
+      - uses: EarthLinkNetwork/secpatrol/.github/actions/build@REPLACE_WITH_RELEASE_SHA
+  scan:
+    needs: build
+    # build job と同じ runner label・同じ Node 版で動かすこと。
+    runs-on: ${{ fromJSON(vars.SECPATROL_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    permissions:
+      contents: write # baseline/outbox を自 repo の branch `state` へ push (github.token)
+      issues: write # 新規 finding の issue 通知 (github.token)
+    steps:
+      # 自 repo を checkout する: (1) config を読むため (2) target.repo.path: . で
+      # この checkout 自体を検査するため。config は呼び出し側 repo に置く。
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: secscan-dist
+          path: ${{ runner.temp }}/secscan-dist
+      - uses: EarthLinkNetwork/secpatrol/.github/actions/scan@REPLACE_WITH_RELEASE_SHA
+        with:
+          profile: self
+          # config は呼び出し側 workspace からの相対パス。自 repo 内に置いて指す。
+          config: .secpatrol/secscan.yaml
+          artifact-path: ${{ runner.temp }}/secscan-dist
+          # profile が有効にする scanner (semgrep/gitleaks/trivy/zizmor) を hash 固定で導入。
+          install-scanners: 'true'
+          # 自 repo を検査するので対象 repo の読み取り PAT は不要。
+          require-target-token: 'false'
+          # issue 通知と state 書き込みは PAT ではなく github.token。
+          issue-token: ${{ github.token }}
+          reports-token: ${{ github.token }}
+          # github.token は実行 repo にしか書けないので通知先を自 repo に固定する。
+          notify-repo: ${{ github.repository }}
+          # 新規 finding は issue で通知する。job はスキャナのエラー時のみ落とす。
+          exit-zero-on-findings: 'true'

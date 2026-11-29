@@ -1,0 +1,62 @@
+# secpatrol 設定例 — 中央の reports repo が「別 repo」を集約スキャンする profile。
+# 中央の reports repo に置き (例: .secpatrol/secscan.target.yaml)、
+# external-central-scan.yml の `config:` で指す。secret は書かない
+# (_env は環境変数の「名前」だけを持つ)。
+#
+# validate:  secscan validate -c .secpatrol/secscan.target.yaml
+version: 1
+profiles:
+  # 別 repo を clone して検査し、結果は実行 repo (中央の reports repo) に集約する。
+  central-target:
+    target:
+      repo:
+        # url が非 null のとき CLI は対象 repo を浅く clone して検査する
+        # (path はこのとき無視される。src/core/exec.ts resolveRepoTarget)。
+        path: .
+        url: https://github.com/REPLACE_WITH_OWNER/REPLACE_WITH_TARGET_REPO.git
+        branch: null     # null = 既定ブランチ
+        # 対象 repo の読み取り (contents: read) 専用 PAT の「名前」。
+        # workflow が Actions secret (または外部の秘密の管理ツール) から同名で渡す。
+        token_env: SECPATROL_TARGET_TOKEN
+      aws:
+        role_arn_env: null
+        external_id_env: null
+      urls: []
+    scanners:
+      npm_audit: { enabled: true }
+      semgrep: { enabled: true, rulesets: [p/security-audit, p/default] }
+      gitleaks: { enabled: true }
+      trivy_fs: { enabled: true }
+      zizmor: { enabled: true }
+      checkov: { enabled: false }
+      trivy_config: { enabled: false }
+      terraformer: { enabled: false }
+      prowler: { enabled: false }
+      zap: { enabled: false }
+      nuclei: { enabled: false }
+      strix: { enabled: false }
+      hexstrike: { enabled: false }
+    report:
+      formats: [markdown, sarif]
+      out_dir: ./secscan-out
+    # baseline/outbox は「実行 repo」(= 中央の reports repo) 自身の `state` ブランチへ
+    # github.token で永続化する (repo: null → GITHUB_REPOSITORY)。対象 repo には書かない
+    # ので、対象 repo に write 権限は要らない (読み取り PAT のみ)。
+    store:
+      kind: git
+      git:
+        repo: null
+        branch: state
+        token_env: SECPATROL_REPORTS_TOKEN
+        path_prefix: secpatrol
+    notify:
+      github_issue:
+        enabled: true
+        # null = 検査した repo に issue を作る、が github.token は対象 repo には届かない。
+        # 集約先の実行 repo (中央の reports repo) に固定するため、workflow 側で
+        # notify-repo: ${{ github.repository }} を渡す (SECSCAN_NOTIFY_REPO が優先される)。
+        repo: null
+        token_env: SECPATROL_ISSUE_TOKEN
+      slack: { enabled: false, webhook_env: null }
+      email: { enabled: false }
+      defectdojo: { enabled: false, url: null, token_env: null }

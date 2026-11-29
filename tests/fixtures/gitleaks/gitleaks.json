@@ -1,0 +1,42 @@
+[
+ {
+  "RuleID": "github-pat",
+  "Description": "Uncovered a GitHub Personal Access Token, potentially leading to unauthorized repository access and sensitive content exposure.",
+  "StartLine": 21,
+  "EndLine": 21,
+  "StartColumn": 24,
+  "EndColumn": 63,
+  "Match": "ghp_wLkXyZ4tQ9rA2bC7dE1fG8hJ3kM6nP0sT5uV",
+  "Secret": "ghp_wLkXyZ4tQ9rA2bC7dE1fG8hJ3kM6nP0sT5uV",
+  "File": "app.js",
+  "SymlinkFile": "",
+  "Commit": "53dba967e15cfa91bc52574391de89c725cad3b3",
+  "Entropy": 5.221928,
+  "Author": "fixture",
+  "Email": "fixture@example.com",
+  "Date": "2026-11-02T12:48:30Z",
+  "Message": "initial vulnerable fixture",
+  "Tags": [],
+  "Fingerprint": "53dba967e15cfa91bc52574391de89c725cad3b3:app.js:github-pat:21"
+ },
+ {
+  "RuleID": "aws-access-token",
+  "Description": "Identified a pattern that may indicate AWS credentials, risking unauthorized cloud resource access and data breaches on AWS platforms.",
+  "StartLine": 20,
+  "EndLine": 20,
+  "StartColumn": 29,
+  "EndColumn": 48,
+  "Match": "AKIAQ3EGPMZ7TBWOQ5JD",
+  "Secret": "AKIAQ3EGPMZ7TBWOQ5JD",
+  "File": "app.js",
+  "SymlinkFile": "",
+  "Commit": "53dba967e15cfa91bc52574391de89c725cad3b3",
+  "Entropy": 4.121928,
+  "Author": "fixture",
+  "Email": "fixture@example.com",
+  "Date": "2026-11-02T12:48:30Z",
+  "Message": "initial vulnerable fixture",
+  "Tags": [],
+  "Fingerprint": "53dba967e15cfa91bc52574391de89c725cad3b3:app.js:aws-access-token:20"
+ }
+]

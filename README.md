@@ -1,0 +1,559 @@
+# secpatrol
+
+Scheduled, comprehensive security scanning for your projects — one config file
+(`secscan.yaml`), `docker compose up`, and you get a diff of **what is new since
+the last run**. The default configuration costs **$0**.
+
+定期的に網羅的なセキュリティ検査を行い、**前回から新しく出たものだけ**を知らせる
+道具です。設定は `secscan.yaml` 一つ、起動は `docker compose up` だけ。既定の構成は
+**$0** です。（日本語の説明は[下部](#日本語)にあります。）
+
+---
+
+## What it does
+
+- **Many scanners, one normalized result.** Static analysis (Semgrep), secret
+  detection (gitleaks), dependency advisories (npm / pnpm / yarn audit — picked by
+  lockfile — cross-checked against Trivy's lockfile findings, with a false-negative
+  warning when audit reports 0 but Trivy does not), IaC misconfig
+  (Checkov, Trivy config), GitHub Actions audit (zizmor), and optional DAST (ZAP,
+  nuclei). Every tool's output is normalized into one finding model and
+  deduplicated.
+- **Diff, not noise.** Each run is compared against the previous baseline, so you
+  see `new` / `continuing` / `resolved` instead of the same thousand findings
+  every day.
+- **Notify where you work.** New findings open/update a **GitHub issue** by
+  default — the only channel with a working sender today. Slack, email and
+  DefectDojo have config keys, but this build has no sender wired for them: a
+  run reports them as `skip-unconfigured` instead of pretending to send.
+- **Optional AI reverify.** An AI layer can re-check findings to cut false
+  positives (ADR-0005). It is **off by default ($0)** and supports switchable
+  providers, including a local LLM endpoint.
+- **Supply-chain pinned.** Every scanner is pinned by version **and** verified by
+  sha256 checksum; the base image is pinned by digest; GitHub Actions are pinned
+  by commit SHA (ADR-0002). The container runs as a **non-root** user.
+
+## Quick start
+
+```bash
+# 1. Copy the example config and edit it for your repo.
+cp secscan.yaml myscan.yaml
+
+# 2. Validate it.
+secscan validate -c myscan.yaml
+
+# 3. Run a scan (writes reports + diffs against the last run).
+secscan run -c myscan.yaml
+```
+
+Or with Docker Compose (one-shot scan of `./target`):
+
+```bash
+SCAN_TARGET=/path/to/repo docker compose -f docker/compose.yaml run --rm secscan
+```
+
+To run on a schedule, bring up the `scheduler` service (supercronic, daily):
+
+```bash
+docker compose -f docker/compose.yaml up -d scheduler
+```
+
+## CLI
+
+| Command | What it does |
+| --- | --- |
+| `secscan validate -c <cfg>` | Parse and validate a config. Exit `0` valid, `2` invalid/missing. |
+| `secscan run -c <cfg> [-p <profile>]` | Run enabled scanners, diff against prior state, write reports, notify. |
+| `secscan report -i <report.json> -f markdown\|html\|sarif` | Re-render a stored report. |
+| `secscan diff -i <report.json>` | Show the new/continuing/resolved summary. |
+| `secscan dashboard --store <dir> --out <file>` | Write one static HTML page over every profile in a store ([Dashboard](#dashboard)). |
+
+**Exit codes:** `0` = no new findings · `1` = new findings · `2` = error —
+including when any enabled scanner failed to run (reports and state are still
+written; the previous findings of a failed scanner are carried forward instead
+of being marked resolved, ADR-0004). zizmor on a repo with no workflow,
+action or dependabot file is not a failure: it counts as ran with 0 findings and
+the note "no GitHub Actions workflows to audit" (report and dashboard).
+A store or target `git clone` that fails on the network is retried twice (15s, 45s).
+Each path scanner (semgrep, gitleaks, trivy, checkov, zizmor, npm audit) is capped at its
+own limit or else 15 minutes (killed and reported failed with the reason; the other scanners'
+results are kept; url scanners, ZAP and Prowler are unchanged), and `secscan run` logs each scanner's start and
+end on stderr.
+checkov runs its frameworks in threads (in its default Linux fork mode a crash hung the run
+until the cap). Before it runs, secpatrol tells it to skip dangling symlinks, symlinks that
+leave the repo and special files; a file checkov crashes on is skipped and checkov is run
+again (at most 3 times, inside the same cap). Every skipped file is named in the scanner's note,
+and while files are skipped checkov's earlier findings are carried forward, never resolved.
+Add `--exit-zero-on-findings` to map `1`→`0` (used by the scheduler so a finding
+does not kill the cron loop; gating is the notify layer's job).
+
+## Configuration
+
+See [`secscan.yaml`](secscan.yaml) for a fully-commented example. Key points:
+
+- **Secrets are never stored in the file.** Fields ending in `_env` hold the
+  **name** of an environment variable; the value is read from the environment at
+  run time.
+- **Targets are allow-listed (ADR-0003, default-deny).** Scanning any non-local
+  target requires `allow_non_local: true` with a `reason` and a future `expires`,
+  and the host on the `hosts` list. This fail-closed check runs before any DAST
+  traffic.
+- **Scanners are isolated from the job and from the scanned repo (ADR-0010).**
+  Every scanner process starts from an allow-listed environment (PATH, locale,
+  proxy, a throw-away HOME/TMPDIR) — the clone/issue/reports tokens never reach
+  it — and never reads tool config from the scanned tree (`.checkov.yaml`,
+  `trivy.yaml`, `.trivyignore`, `.gitleaks.toml`, `zizmor.yml`, `.npmrc`/`.yarnrc`).
+  `scanners.gitleaks.use_repo_config: true` (default `false`) is the one opt-in.
+  This is not a sandbox: scanners still parse untrusted content.
+  The `git clone` of `target.repo.url` (https only) runs the same way: no
+  system/global git config, no git-lfs, no submodules, no redirects, and the
+  clone token is scoped to the target URL's host (ADR-0010 Amendment 1).
+- **Profiles.** `profiles:` maps a name to a scanner/target set; `run -p <name>`
+  selects one (`default` if omitted).
+- **Report & baseline store (`store.kind`).** Where reports and the diff
+  baseline live between runs. `local` (default) keeps them on the filesystem
+  (`report.out_dir` / `state_dir`) — nothing leaves the host. `git` clones a
+  private repo, reads the previous baseline from it, and commits + pushes this
+  run's reports and state; that is what lets a fresh containerised/CI checkout
+  diff **run 2 against run 1**. The token is read from the env var **named** by
+  `store.git.token_env` (default `SECPATROL_REPORTS_TOKEN`) and is sent only as
+  an auth header — never written to the config, the repo URL, argv, or logs.
+- **AI guard rails (ADR-0005).** When `ai.enabled: true`, spend and runaway
+  limits apply with defaults `budget.per_run_usd: 0.5`, `budget.per_month_usd: 5`,
+  `limits.max_steps: 300`, `limits.max_minutes: 60`. Local endpoints
+  (`localhost` / `127.0.0.1` / `::1` / `*.local`, or an openai-compatible endpoint
+  you declare self-hosted with `ai.local: true`) cost $0 and are exempt from
+  the USD budget. A bare host name is never assumed local.
+
+### AI providers
+
+`api_key_env` always holds the **name** of an environment variable — never a key
+value. Rough cost figures are per reverify run over a typical finding set
+(a small run, such as a few authenticated endpoints, is typically under $1).
+
+| Provider | Example | Rough cost / run |
+| --- | --- | --- |
+| `deepseek` (default) | `provider: deepseek`, `api_key_env: DEEPSEEK_API_KEY` | ~$0.05–0.5 |
+| `openai` | `provider: openai`, `model: gpt-4o-mini`, `api_key_env: OPENAI_API_KEY` | ~$0.1–1 |
+| `anthropic` | `provider: anthropic`, `model: claude-haiku-4-5-20251001`, `api_key_env: ANTHROPIC_API_KEY` | ~$0.1–1 |
+| `gemini` | `provider: gemini`, `model: gemini-1.5-flash`, `api_key_env: GEMINI_API_KEY` | ~$0.05–0.5 |
+| `openai-compatible` (local LLM) | see the `ai-local` profile in [`secscan.yaml`](secscan.yaml): `base_url: http://inference-host:11434/v1`, `local: true`, `api_key_env: null` | **$0** |
+
+The shipped `ai-local` profile (`secscan run --profile ai-local`) targets your
+own OpenAI-compatible inference server (for example, Ollama): keyless, $0, and
+code never leaves your network. The USD budget does not stop a local run, so the step/time
+limits are the runaway guard there.
+
+## Cost
+
+The default configuration is **$0** — it uses only free, locally-run scanners and
+free public advisory data. Paid pieces are opt-in.
+
+| Component | Default | Cost | Notes |
+| --- | --- | --- | --- |
+| Static / dependency scanners (Semgrep, gitleaks, Trivy, npm audit, zizmor) | **on** | **$0** | Open-source, run in-container |
+| IaC scanners (Checkov, Trivy config) | off | $0 | Open-source |
+| DAST (ZAP, nuclei) | off | $0 | Open-source; needs a running target + allowlist |
+| Cloud posture (Prowler, terraformer) | off | $0 tooling | Needs cloud credentials you provide |
+| AI reverify | off | **$0 unless enabled** | Pay-per-token only when `ai.enabled: true`; a local LLM endpoint keeps it $0 |
+| Notifications (GitHub issue) | on | $0 | Uses your existing GitHub token |
+| Advisory data (Trivy DB, CISA KEV, EPSS) | on | $0 | Public feeds; the only runtime data that auto-updates |
+
+### Where the jobs run (GitHub-hosted or your own runners)
+
+The GitHub Actions examples in [`examples/github-actions/`](examples/github-actions/) read the
+runner from the repo variable `SECPATROL_RUNS_ON`:
+
+| `SECPATROL_RUNS_ON` | Runs on | Cost |
+| --- | --- | --- |
+| not set (default) | GitHub-hosted `ubuntu-latest` | $0 for public repos; private repos use the account's free Actions minutes |
+| `["self-hosted","linux","x64"]` (your labels, as JSON) | your own runners | does not use the included GitHub-hosted minutes; you run the machine |
+
+```bash
+gh variable set SECPATROL_RUNS_ON --body '["self-hosted","linux","x64"]'   # your own runners
+gh variable delete SECPATROL_RUNS_ON                                          # back to GitHub-hosted
+```
+
+A self-hosted runner for these workflows should be:
+
+- **Ephemeral** (`--ephemeral` or just-in-time runners: a fresh runner for every job). The
+  examples keep `build` (no secrets, runs `npm ci` with install scripts) and `scan` (holds the
+  secrets manager's token, if you use one, and cloud credentials) in separate jobs, and that split only protects the secrets
+  when the two jobs never share a runner. On a reused runner, `build` could leave a modified
+  toolchain (`_work/_tool`, `~`) that `scan` then runs with the secrets, so a reused runner gives
+  up this protection. A runner group used only for these repos is a good addition, not a substitute.
+- **Ubuntu 22.04 or 24.04 on x64**, with `git`, `curl`, `jq`, `tar` and `sha256sum`, and a
+  writable tool cache: `setup-node` installs Node 22, `setup-python` installs a Python 3.12 build
+  made for Ubuntu, and the scanners install into `$RUNNER_TEMP` (no sudo).
+- **Allowed to reach** github.com (and its release and artifact downloads), the npm registry,
+  PyPI, semgrep.dev (rules), the Trivy database (ghcr.io or mirror.gcr.io), the CISA KEV and EPSS
+  feeds, and, when you use them, your secrets manager and cloud APIs. Your own runner keeps the
+  job on your machine; it does not make the scan offline.
+
+Do not point a **public** repo at self-hosted runners: anyone can open a pull request from a fork
+that adds a workflow targeting your runner labels, and run code on your machine. Use them for
+private repos only.
+
+GitHub's included minutes and self-hosted runner pricing change over time; check GitHub's
+[billing for Actions](https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions)
+for the current terms. On a private repo, minutes beyond the included amount are billed, or the
+jobs stop if your spending limit is $0.
+
+## Run history
+
+Every run also leaves a small record next to the baseline (`latest.json`), so you can see how a
+profile changes over time — in the local state dir, or in the private git store (same commit as
+the baseline):
+
+- `<profile>/history.md` — one table row per run (newest first): status, new / continuing /
+  resolved / ignored, open / new / baseline findings by severity (baseline also counts findings
+  kept from scanners that failed or were skipped), scanners ran / skipped / failed with a fixed
+  reason category. GitHub renders it as-is.
+- `<profile>/runs/index.json` — the same data for dashboards (`{ schema, profile, runs: [...] }`).
+- `<profile>/runs/<time>.json` — one record per run. The last 90 runs are kept.
+
+Records hold counts, scanner names and a fixed reason category only — no finding titles,
+paths, rule ids, free-text reasons (which can contain scanner stderr) or secrets. Full details
+stay in each run's `reports/` and the run log. A history problem never blocks saving the baseline.
+
+### Remediation tracking (is it heading to zero?)
+
+Register the task that fixes each open finding in `.secscan-remediation.yaml` (next to the ignore
+file; `--remediation-file` to change it). Each run then counts, over the saved baseline:
+**holes** (open, not ignored), **tasked** (a fix task is registered), **untriaged** (no task),
+**stalled** (the task is past `due`, or more than 3 hours past `since`), **ignored**, and the
+cumulative **fixed** / **found** totals. `history.md` starts with a one-line headline —
+`0 件` / heading to zero / stalled / untriaged — that never says zero when a scanner failed or was
+skipped, and always shows the time it was computed (distrust it if older than 2 days). See ADR-0007.
+
+```yaml
+version: 1
+remediations:
+  - profile: org-target
+    fingerprint: 2fe4bd877f84...        # or match: { ruleId: ..., path: ... }
+    task: https://github.com/org/repo/pull/400
+    since: 2026-11-07T09:00:00Z         # date-time; a date alone is rejected
+    due: 2026-11-07T12:00:00Z           # optional
+```
+
+### Accepting findings (ignore file)
+
+`.secscan-ignore.yaml` (`--ignore-file` to change it) marks findings you accept. Each rule needs a
+`reason` and an `expires` date, and takes one of three forms:
+
+- `fingerprint:` — exactly one finding.
+- `match: { ruleId, path }` — that rule at that exact path.
+- `match: { ruleId, pathGlob }` — that rule at every path matching the pattern (for AWS, the
+  resource ARN). `*` matches any characters, `/` and `:` included; every other character is
+  literal. `expires` is required, cannot be `null` and must be within 180 days. Write the account
+  ID literally. Not supported in the remediation file. Findings without a resource (account-level
+  checks) have a non-ARN path, so ARN patterns do not match them.
+
+Accepted findings stay in the baseline, so an expired rule brings them back as holes. The history
+headline also shows how many findings a pattern accepted, how many accepted findings still have a
+fix task, and how many pattern rules expire within 14 days. See `examples/ignore/` and ADR-0004
+Amendment 5.
+
+## Dashboard
+
+`secscan dashboard` writes **one static HTML file** that shows every profile in a store on one
+page: the headline per profile (holes, accepted, fixed, stalled, new) with the daily trend, the
+state of every scanner (ran / ran with uninspected scopes / skipped / failed / disabled in the
+config / not implemented / no record — nothing is hidden), the findings (grouped by profile,
+scanner and rule, with filters and paging), and the acceptance rules sorted by expiry. No server,
+no database, no network: the page loads nothing from outside (a CSP blocks it in the browser too),
+so you can open the file directly or put it in any private static location. Cost: **$0**.
+
+At the top it judges the ten documented checks:
+<!-- documented-checks:en -->
+`gitleaks`, `semgrep`, `trivy_fs`, `npm_audit`, `zizmor`, `checkov`, `trivy_config`, `prowler`, `zap`, `nuclei`.
+A check counts as "ran without a reported gap" only when every profile that enables it ran it in
+the last 2 days with no failure, no skip, no uninspected scope and a non-zero check count.
+Anything else is shown as "not run" or "unknown" with the reason. It does not claim full coverage:
+whether your regions, URLs and paths are enough is not checked.
+
+```bash
+# Folder store: the state dir (reports are copied to <state_dir>/<profile>/reports/).
+secscan dashboard --store ./.secscan-state --out dashboard.html
+
+# Git store: check out the state branch, then point at <path_prefix>.
+git clone --depth 1 --branch state https://github.com/<you>/<reports-repo>.git store
+secscan dashboard --store store/secpatrol --out dashboard.html
+
+# Docker Compose: reads the state volume, writes secscan-out/dashboard.html (no network).
+docker compose -f docker/compose.yaml run --rm dashboard
+```
+
+Options: `--profile <name...>` (only some profiles; the page says the verdict used some profiles
+only), `--max-findings <n>` (default 50,000 embedded; above it each profile gets an equal share and
+the page says "m of n shown" — counts always use every finding), `--mask-ids` (see below).
+Several repos' state can be combined by placing their `<profile>` dirs side by side in one dir.
+In GitHub Actions, upload the file as a workflow artifact of a private repo.
+
+> **Do not put the page anywhere public.** It contains vulnerability details (locations, kinds,
+> acceptance reasons). Keep it in a private repo, a private artifact or a private bucket.
+> `--mask-ids` replaces identifiers (paths, URLs, fingerprints, ARN accounts and resources, task
+> URLs, acceptance reasons) with marks made from a throwaway key and drops messages and AI notes,
+> but how many holes of which kind still shows.
+
+Secrets: the page applies the same rule as the reports (ADR-0006): `raw` scanner output is never
+included, and a skip / failure reason shows only its category and the part secpatrol wrote (the
+scanner's stderr is not shown — read it in the CI log). See ADR-0008.
+
+## Supply chain & hardening
+
+- Scanner binaries are downloaded at build time and verified against
+  [`docker/checksums.txt`](docker/checksums.txt) with `sha256sum -c`; a mismatch
+  fails the build. Python tools are pinned in
+  [`docker/requirements.lock.txt`](docker/requirements.lock.txt), generated with
+  `pip-compile --generate-hashes` and installed with `pip install
+  --require-hashes`, so a tampered wheel fails the build.
+- The base image is pinned by `@sha256` digest; the ZAP image is digest-pinned
+  with add-on auto-update disabled.
+- GitHub Actions in [`.github/workflows/`](.github/workflows/) are pinned by
+  40-char commit SHA, and the scheduled workflow includes a **missed-run
+  detector** (secondary to an external monitor; SDD §9).
+- The runtime container runs as a non-root user (uid/gid `10001`) with a
+  read-only root filesystem, dropped capabilities, and `no-new-privileges`. Scan
+  targets are mounted read-only.
+
+## Development & verification
+
+Requires Node.js 22. To reproduce the test evidence from a fresh checkout:
+
+```bash
+npm ci                 # install pinned devDependencies (includes vitest)
+npm run typecheck      # tsc --noEmit
+npx vitest run         # unit + e2e suites
+```
+
+All tests run against built/compiled sources; the e2e suite executes
+`dist/cli.js` (via `npm run build`) against the fixture repo in
+`e2e-targets/vuln-repo`. Scanners missing from the host (e.g. semgrep outside
+the container) are recorded as skipped, not failures.
+
+## Documentation
+
+- Design (SDD): [`docs/sdd/secscan-design.md`](docs/sdd/secscan-design.md)
+- Architecture decisions: [`docs/adr/`](docs/adr/) (0001–0010)
+- AWS audit role (permissions, and the checks left out on purpose): [`docs/aws-audit-role.md`](docs/aws-audit-role.md)
+
+## License
+
+[Apache License 2.0](LICENSE).
+
+---
+
+<a name="日本語"></a>
+
+## 日本語
+
+**secpatrol** は、プロジェクトを定期的に・網羅的にセキュリティ検査し、**前回から
+新しく出た指摘だけ**を差分として通知するツールです。CLI `secscan` と Docker イメージ、
+`docker compose` として提供します。
+
+### できること
+
+- **多数のスキャナを一つの正規化結果に。** 静的解析（Semgrep）、秘密情報検出
+  （gitleaks）、依存関係の脆弱性（lockfile に応じて npm / pnpm / yarn audit を自動選択し、
+  Trivy の lockfile 検出件数と突き合わせ。audit が 0 件で Trivy が検出した場合は偽陰性の
+  警告をレポートに出力）、IaC の設定ミス（Checkov /
+  Trivy config）、GitHub Actions 監査（zizmor）、任意で DAST（ZAP / nuclei）。全ツール
+  の出力を一つの finding モデルに正規化し、重複排除します。
+- **ノイズではなく差分。** 毎回前回のベースラインと比較し、`new` / `continuing` /
+  `resolved` を提示します。
+- **使っている場所へ通知。** 新規指摘は既定で **GitHub issue** を起票・更新します。
+  今送れるのは GitHub issue だけです。Slack・email・DefectDojo は設定の項目だけで、送る処理は
+  まだ無く、実行すると `skip-unconfigured` と出ます。
+- **任意の AI 再検証。** 誤検知を減らすための AI レイヤ（ADR-0005）。**既定は OFF
+  ($0)**。プロバイダ切替に対応し、ローカル LLM エンドポイントも使えます。
+- **サプライチェーン固定。** 各スキャナは版 **かつ** sha256 チェックサムで固定、ベース
+  イメージは digest 固定、GitHub Actions は commit SHA 固定（ADR-0002）。コンテナは
+  **非 root** で動作します。
+
+### 使い方
+
+```bash
+cp secscan.yaml myscan.yaml        # 例をコピーして自分のリポジトリ向けに編集
+secscan validate -c myscan.yaml    # 検証（OK=0 / 不正・無し=2）
+secscan run -c myscan.yaml         # スキャン実行（レポート出力＋前回との差分）
+```
+
+Docker Compose（`./target` を一度だけスキャン）:
+
+```bash
+SCAN_TARGET=/path/to/repo docker compose -f docker/compose.yaml run --rm secscan
+```
+
+定期実行（supercronic の `scheduler` サービス、日次）:
+
+```bash
+docker compose -f docker/compose.yaml up -d scheduler
+```
+
+### 終了コード
+
+`0` = 新規指摘なし / `1` = 新規指摘あり / `2` = エラー。`--exit-zero-on-findings` を
+付けると `1`→`0` になります（スケジューラが指摘で停止しないため。ゲートは通知層の役割）。
+
+### 実行の履歴
+
+毎回の実行は、baseline（`latest.json`）の隣に小さな記録を残します（手元の state の
+folder か、private な git の保存先。git では baseline と同じ commit に入ります）。
+
+- `<profile>/history.md` — 1 回 1 行の表（新しい順）。status、新規・継続・解消・無視の件数、
+  開いている指摘・新規・baseline の重大度別の件数（baseline は、失敗・skip した検査器から引き継いだ
+  指摘も数える）、検査器の実行・skip・失敗と、その決まった分類。GitHub の画面でそのまま読めます。
+- `<profile>/runs/index.json` — 同じものを dashboard 向けに（`{ schema, profile, runs: [...] }`）。
+- `<profile>/runs/<時刻>.json` — 1 回分の記録。直近 90 回を残します。
+
+記録には件数・検査器の名前・決まった分類だけが入り、指摘の題・path・rule id・理由の文（検査器の
+stderr を含みうる）・秘密の値は入りません。詳細は各回の `reports/` と run の log にあります。
+履歴の書き込みに失敗しても、baseline の保存は止めません。
+
+### 対応の状態（0 に向かっているか）
+
+穴になっている指摘ごとに、直す task を `.secscan-remediation.yaml`（ignore の file の隣・`--remediation-file`
+で変えられる）に登録します。毎回の検査が、保存した baseline について次を数えます: **穴**（無視していない
+もの）・**対応中**（task あり）・**未着手**（task なし）・**停滞**（`due` を過ぎた、または `since` から 3 時間を
+超えて解消していない）・**誤報**・**修正できた累計**・**見つかった累計**。`history.md` の先頭に 1 行の見出し
+（0 件 / 0 に向けて対応中 / 停滞 / 未着手あり）が出ます。検査器が失敗・skip した回は 0 件と言わず、見出しには
+いつの時点かが必ず出ます（2 日より古ければ信用しない）。詳しくは ADR-0007。
+
+### 受け入れ（ignore の file）
+
+`.secscan-ignore.yaml`（`--ignore-file` で変えられる）に、受け入れる指摘を書きます。どの規則も `reason`
+と `expires` が必須で、書き方は 3 つです。
+
+- `fingerprint:` — 1 件だけ。
+- `match: { ruleId, path }` — その種類の、その path（完全一致）。
+- `match: { ruleId, pathGlob }` — その種類の、型に当たる全部の path（AWS では resource の ARN）。`*` は
+  `/` と `:` を含む任意の文字で、ほかの文字はそのまま一致します。`expires` は必須で `null` は不可、
+  180 日以内に限ります。account ID は型にせずそのまま書きます。remediation の file では使えません。
+  resource を持たない指摘（account 単位の確認）の path は ARN ではないので、ARN の型には当たりません。
+
+受け入れた指摘も baseline に残るので、期限が切れると穴に戻ります。`history.md` の見出しには、型で受け入れた
+件数・修正の task があるのに受け入れた件数・14 日以内に期限が切れる型の規則の数も出ます。例は
+`examples/ignore/`、詳しくは ADR-0004 Amendment 5。
+
+### 画面（dashboard）
+
+`secscan dashboard` は、store の全 profile を 1 つの**静的な HTML の file** にまとめます。
+profile ごとの見出し（穴・受け入れ・直った・停滞・新規）と日ごとの推移、全検査器の状態（回った・
+一部の範囲を見られなかった・飛ばした・失敗・設定で止めている・実装が無い・記録が無い。隠さない）、
+指摘の一覧（profile・検査器・種類ごとのまとめ、絞り込み、ページ分け）、受け入れの規則と期限を出します。
+サーバも DB も要らず、画面は外へ通信しません（CSP で browser の側でも止めます）。file を開くだけで
+見られ、費用は **$0** です。
+
+一番上で、資料の 10 検査を判定します:
+<!-- documented-checks:ja -->
+`gitleaks`・`semgrep`・`trivy_fs`・`npm_audit`・`zizmor`・`checkov`・`trivy_config`・`prowler`・`zap`・`nuclei`。
+「報告された抜け無しで回った」と出すのは、その検査器を有効にした全部の profile で、最新の回が 2 日
+以内・失敗も飛ばしも無い・見られなかった範囲が 0・検査の数が 0 でない時だけです。それ以外は理由を
+付けて「回っていない」か「不明」と出します。region・URL・path の設定が十分か（全範囲か）は確かめません。
+
+```bash
+secscan dashboard --store ./.secscan-state --out dashboard.html      # folder store（state_dir）
+git clone --depth 1 --branch state https://github.com/<you>/<reports-repo>.git store
+secscan dashboard --store store/secpatrol --out dashboard.html       # git store（<path_prefix>）
+docker compose -f docker/compose.yaml run --rm dashboard             # secscan-out/dashboard.html へ（通信なし）
+```
+
+`--profile <名前...>`（一部の profile だけ。画面に「一部の profile だけで判定」と出る）、
+`--max-findings <n>`（埋め込む指摘の上限・既定 50,000。超えると profile ごとに均等に配り「n 件中 m 件」
+と出す。件数は常に全件で数える）、`--mask-ids`（下）。複数の repo の state は、`<profile>` の dir を
+1 つの dir に並べれば 1 つの画面になります。GitHub Actions では private な repo の artifact に上げてください。
+
+> **この画面を公開の場所に置かないでください。** 脆弱性の詳細（場所・種類・受け入れの理由）が
+> 入っています。`--mask-ids` は識別子（path・URL・fingerprint・ARN の account と resource・task の URL・
+> 受け入れの理由）を使い捨ての鍵の印に置き換え、message と AI の note を落としますが、どの種類の
+> 穴が何件あるかは分かります。
+
+秘密: 画面にも報告と同じ決まり（ADR-0006）を効かせます。検査器の `raw` は入れず、飛ばし・失敗の理由は
+種類と secpatrol が書いた前半だけを出します（検査器の stderr は CI の log で見てください）。ADR-0008。
+
+### 設定と秘密情報
+
+- **秘密情報はファイルに保存しません。** `_env` で終わる項目は環境変数の **名前** を
+  保持し、値は実行時に環境から読みます。
+- **対象は allowlist 方式（ADR-0003・既定拒否）。** ローカル以外を検査するには
+  `allow_non_local: true` と `reason`、未来の `expires`、`hosts` への登録が必要です。
+  この fail-closed チェックは DAST 通信の前に実行されます。
+- **レポート／ベースラインの保存先（`store.kind`）。** 実行間でレポートと差分の
+  ベースラインをどこに置くか。`local`（既定）はローカルのファイルシステム
+  （`report.out_dir` / `state_dir`）に置き、ホストの外に何も出しません。`git` は
+  非公開リポジトリを clone して前回のベースラインを読み、今回のレポートと状態を
+  commit + push します。これにより、使い捨てのコンテナや CI の checkout でも
+  **2 回目を 1 回目と差分**できます。トークンは `store.git.token_env`（既定
+  `SECPATROL_REPORTS_TOKEN`）が **指す名前** の環境変数から読み、認証ヘッダとして
+  だけ送ります（config・リポジトリ URL・argv・ログには書きません）。
+- **通知先 issue リポジトリの実行時上書き（`SECSCAN_NOTIFY_REPO`）。** 優先順位は
+  `SECSCAN_NOTIFY_REPO` > `notify.github_issue.repo` > `GITHUB_REPOSITORY`。
+  config 既定の通知先に届かないトークンしか持たない
+  デプロイ（例: GitHub Actions の `github.token`）は、この env で実行元リポジトリ等へ
+  通知先を付け替えます（新規 PAT の配線は不要）。
+- **通知の送信失敗は失われません（outbox）。** 送信対象イベントは **送信可否の判定より
+  前に** `notify-outbox.<profile>.json` へ永続化され、成功時に削除・失敗時は次回実行で再送され
+  ます。トークンや通知先が欠けている間に発生したイベントも保持され、設定を復旧した
+  次の実行で配送されます。outbox はベースラインと同じ保存域に置かれます（`store.kind:
+  local` は `<state_dir>/notify-outbox.<profile>.json`、`git` は非公開リポジトリに commit + push —
+  使い捨ての作業ディレクトリでも消えません）。通知チャネルが有効なのに未配送が残った
+  実行は終了コード `2` で知らせます。
+- 完全にコメント付きの例は [`secscan.yaml`](secscan.yaml) を参照してください。
+- **AI provider の切り替え**: `ai.provider` で deepseek / openai / anthropic /
+  gemini / openai-compatible を選べます（設定例と費用の目安は上の英語の
+  「AI providers」表を参照）。自前の OpenAI 互換の推論サーバー（例: Ollama）を使う `ai-local` profile
+  （`secscan run --profile ai-local`）は鍵不要・$0 で、コードは自分のネットワークの外に出ません。
+  $0 でも暴走は `limits`（手数 300・60 分）で止めます。
+
+### 費用
+
+既定構成は **$0**（無料・ローカル実行のスキャナと無料の公開脆弱性データのみ）。有料
+要素はすべてオプトインです。詳細は上の [Cost](#cost) 表を参照してください。
+
+### job を動かす runner（GitHub の runner か自前の runner か）
+
+[`examples/github-actions/`](examples/github-actions/) の GitHub Actions の例は、repo の変数
+`SECPATROL_RUNS_ON` で動かす runner を選びます。
+
+| `SECPATROL_RUNS_ON` | 動く場所 | 費用 |
+| --- | --- | --- |
+| 設定しない（既定） | GitHub の `ubuntu-latest` | public の repo は $0。private の repo はアカウントの Actions の無料枠を使う |
+| `["self-hosted","linux","x64"]`（自分の label を JSON で） | 自前の runner | GitHub の runner の無料枠を使わない。機械は自分で用意する |
+
+```bash
+gh variable set SECPATROL_RUNS_ON --body '["self-hosted","linux","x64"]'   # 自前の runner
+gh variable delete SECPATROL_RUNS_ON                                          # GitHub の runner に戻す
+```
+
+この例の workflow を自前の runner で動かす時は、次を満たしてください。
+
+- **使い捨ての runner**（`--ephemeral` か just-in-time の runner で、job ごとに新しい runner）にする。例では、
+  `build`（秘密を持たず、install script を動かす `npm ci` を実行）と `scan`（使う時は秘密の管理ツールの token と、クラウドの認証情報を持つ）
+  を別の job に分けていますが、この分け方が秘密を守れるのは、2 つの job が同じ runner を使わない時だけです。runner が
+  使い回されると、`build` が書き換えた道具（`_work/_tool`・`~`）を `scan` が秘密を持ったまま動かせてしまい、この守りは
+  効きません。この用途だけの runner group に入れるのは、使い捨てに加えてするもので、代わりにはなりません。
+- **x64 の Ubuntu 22.04 か 24.04** で、`git`・`curl`・`jq`・`tar`・`sha256sum` があり、tool cache に書き込めること。
+  `setup-node` は Node 22 を、`setup-python` は Ubuntu 向けに作られた Python 3.12 を入れ、スキャナは `$RUNNER_TEMP`
+  に入ります（sudo は不要）。
+- **次の通信先に届くこと**: github.com（release と artifact の取得を含む）・npm の registry・PyPI・semgrep.dev
+  （ルール）・Trivy の DB（ghcr.io か mirror.gcr.io）・CISA KEV と EPSS、使う時は秘密の管理ツールとクラウドの API。
+  自前の runner にしても、job が自分の機械で動くだけで、検査が外と通信しなくなるわけではありません。
+
+**public の repo** は自前の runner に向けないでください。誰でも fork から、あなたの runner の label を指定した
+workflow を足した pull request を出して、あなたの機械でコードを動かせてしまいます。自前の runner は private の repo
+だけで使ってください。
+
+GitHub の無料枠と自前の runner の料金は変わることがあります。今の条件は GitHub の
+[Actions の課金](https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions)
+で確かめてください。private の repo では、無料枠を超えた分は課金されます（使用上限が $0 なら job が止まります）。
+
+### AWS の検査の権限と対象外
+
+AWS の検査の role に要る権限（SecurityAudit・ViewOnlyAccess と、設定だけを読む小さな追加の policy）と、
+データを読むため方針として実行しない検査の一覧は [`docs/aws-audit-role.md`](docs/aws-audit-role.md) を
+参照してください。対象外の検査は毎回の報告の「対象外とした範囲と理由」に理由つきで出ます。
+
+### ライセンス
+
+[Apache License 2.0](LICENSE)。

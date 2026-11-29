@@ -1,0 +1,19 @@
+# Intentionally misconfigured workflow for zizmor fixture generation.
+name: ci
+on:
+  pull_request_target:
+    branches: [main]
+
+permissions: write-all
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: run
+        run: |
+          echo "building ${{ github.event.pull_request.title }}"
+          npm install

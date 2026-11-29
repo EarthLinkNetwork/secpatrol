@@ -1,0 +1,43 @@
+# Prowler 依存のうち PyPI に wheel が無い sdist-only パッケージ (hash 固定ロックの例外)。
+# build action の prowler-wheels: 'true' が、secret も id-token も持たない build の job で
+#   pip wheel --require-hashes --no-build-isolation --no-deps -r docker/prowler.sdist-exceptions.txt
+# で wheel にし、artifact で運ぶ。scan action (OIDC の token を持つ job) は sdist を build せず、
+# その wheel を SHA256SUMS で確かめて wheel だけで入れる。sdist は hash 固定だが、
+# build backend (setuptools 等) の実行を伴う点が本体ロックとの違い。ここに置けるのは wheel が存在しない依存だけ。
+# 再生成手順は docker/prowler.lock.txt の先頭コメントを参照。
+alibabacloud-darabonba-array==0.1.0 \
+    --hash=sha256:7f9a7c632518ff4f0cebb0d4e825a48c12e7cf0b9016ea25054dd73732e155aa
+    # via alibabacloud-gateway-oss, alibabacloud-gateway-sls
+alibabacloud-darabonba-map==0.0.1 \
+    --hash=sha256:adb17384658a1a8f72418f1838d4b6a5fd2566bfd392a3ef06d9dbb0a595a23f
+    # via alibabacloud-gateway-oss, alibabacloud-gateway-sls
+alibabacloud-darabonba-signature-util==0.0.4 \
+    --hash=sha256:71d79b2ae65957bcfbf699ced894fda782b32f9635f1616635533e5a90d5feb0
+    # via alibabacloud-gateway-oss, alibabacloud-gateway-sls
+alibabacloud-darabonba-string==0.0.4 \
+    --hash=sha256:ec6614c0448dadcbc5e466485838a1f8cfdd911135bea739e20b14511270c6f7
+    # via alibabacloud-gateway-oss, alibabacloud-gateway-sls
+alibabacloud-darabonba-time==0.0.1 \
+    --hash=sha256:0ad9c7b0696570d1a3f40106cc7777f755fd92baa0d1dcab5b7df78dde5b922d
+    # via alibabacloud-gateway-oss
+alibabacloud-endpoint-util==0.0.4 \
+    --hash=sha256:a593eb8ddd8168d5dc2216cd33111b144f9189fcd6e9ca20e48f358a739bbf90
+    # via alibabacloud-actiontrail20200706, alibabacloud-cs20151215, alibabacloud-ecs20140526, alibabacloud-ram20150501, alibabacloud-rds20140815, alibabacloud-sas20181203, alibabacloud-sts20150401, alibabacloud-vpc20160428
+alibabacloud-gateway-oss-util==0.0.3 \
+    --hash=sha256:5eb7fa450dc7350d5c71577974b9d7f489479e5c5ec7efc1c5376385e8c1c0a5
+    # via alibabacloud-gateway-oss, prowler
+alibabacloud-oss-util==0.0.6 \
+    --hash=sha256:d3ecec36632434bd509a113e8cf327dc23e830ac8d9dd6949926f4e334c8b5d6
+    # via alibabacloud-gateway-oss
+alibabacloud-tea==0.4.3 \
+    --hash=sha256:ec8053d0aa8d43ebe1deb632d5c5404339b39ec9a18a0707d57765838418504a
+    # via alibabacloud-credentials, alibabacloud-oss-util, alibabacloud-tea-util, alibabacloud-tea-xml, darabonba-core
+alibabacloud-tea-xml==0.0.3 \
+    --hash=sha256:979cb51fadf43de77f41c69fc69c12529728919f849723eb0cd24eb7b048a90c
+    # via alibabacloud-gateway-oss
+polling==0.3.2 \
+    --hash=sha256:3afd62320c99b725c70f379964bf548b302fc7f04d4604e6c315d9012309cc9a
+    # via linode-api4
+shodan==1.31.0 \
+    --hash=sha256:c73275386ea02390e196c35c660706a28dd4d537c5a21eb387ab6236fac251f6
+    # via prowler

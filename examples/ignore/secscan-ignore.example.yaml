@@ -1,0 +1,22 @@
+# Example .secscan-ignore.yaml (ADR-0004 §3 (ii), Amendment 5). Every rule needs a reason and an
+# expiry. The account ID and names below are fictitious.
+version: 1
+ignores:
+  # 1. One finding, by fingerprint (pinpoint).
+  - fingerprint: 0123456789abcdef
+    reason: false positive — test fixture key
+    expires: 2027-01-31
+
+  # 2. One rule at one exact path (survives fingerprint changes across tool versions).
+  - match: { ruleId: generic-api-key, path: tests/fixtures/sample.env }
+    reason: dummy value used by tests
+    expires: null            # allowed for path rules
+
+  # 3. One rule for every path matching a pattern (accept a whole kind of finding).
+  #    `*` = any characters, including `/` and `:`; everything else is literal.
+  #    Expiry is required, may not be null, and must be within 180 days of the run.
+  - match:
+      ruleId: awslambda_function_not_publicly_accessible
+      pathGlob: "arn:aws:lambda:*:000000000000:function:*-dev"
+    reason: dev-only functions; reviewed in the ignore-table PR
+    expires: 2027-03-31

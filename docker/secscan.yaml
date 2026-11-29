@@ -1,0 +1,220 @@
+# secscan.yaml — container configuration used by docker/compose.yaml.
+#
+# Paths here are CONTAINER paths: the scan target is mounted read-only at
+# /scan/target, reports go to the rw /scan-out volume, and diff state lives in
+# the /state volume (via the SECSCAN_STATE_DIR env the image sets).
+# Secrets are never written here; *_env fields hold environment-variable NAMES.
+
+version: 1
+
+profiles:
+  # SAST/dependency scanning of the mounted repo. Runs on the egress-capable
+  # secscan-net (npm audit + GitHub issue notification need outbound network),
+  # and has every DAST scanner disabled — DAST runs ONLY in the `dast` profile
+  # on the internal network (ADR-0003).
+  default:
+    target:
+      repo:
+        path: /scan/target
+        url: null
+        branch: null
+        token_env: null
+      aws:
+        role_arn_env: null
+        external_id_env: null
+      urls: []
+
+    scanners:
+      npm_audit: { enabled: true }
+      semgrep: { enabled: true, rulesets: [p/security-audit, p/default] }
+      gitleaks: { enabled: true }
+      trivy_fs: { enabled: true }
+      zizmor: { enabled: true }
+      checkov: { enabled: false }
+      trivy_config: { enabled: false }
+      terraformer: { enabled: false }
+      prowler: { enabled: false }
+      zap: { enabled: false }
+      nuclei: { enabled: false }
+      strix: { enabled: false }
+      hexstrike: { enabled: false }
+
+    allowlist:
+      hosts: []
+      allow_non_local: false
+      reason: null
+      expires: null
+
+    ai:
+      enabled: false
+      provider: deepseek
+      model: null
+      api_key_env: null
+      base_url: null
+      reverify: true
+
+    report:
+      formats: [markdown, sarif]
+      out_dir: /scan-out
+
+    notify:
+      github_issue:
+        enabled: true
+        repo: your-org/secscan-reports   # central reports repo; null = scanned repo
+        token_env: SECPATROL_ISSUE_TOKEN
+      slack:
+        enabled: false
+        webhook_env: null
+      email:
+        enabled: false
+      defectdojo:
+        enabled: false
+        url: null
+        token_env: null
+
+    state_dir: null   # SECSCAN_STATE_DIR=/state from the image/compose environment
+
+  # DAST against the compose-internal vuln-app target. The secscan-dast service
+  # running this profile is attached ONLY to the internal dast-net (no egress,
+  # ADR-0003); nuclei additionally always runs interactsh-disabled (-ni).
+  # Notifications are off: this network has no route to github.com by design.
+  dast:
+    target:
+      repo:
+        path: /scan/target
+        url: null
+        branch: null
+        token_env: null
+      aws:
+        role_arn_env: null
+        external_id_env: null
+      urls:
+        - http://vuln-app:3000
+
+    scanners:
+      npm_audit: { enabled: false }
+      semgrep: { enabled: false }
+      gitleaks: { enabled: false }
+      trivy_fs: { enabled: false }
+      zizmor: { enabled: false }
+      checkov: { enabled: false }
+      trivy_config: { enabled: false }
+      terraformer: { enabled: false }
+      prowler: { enabled: false }
+      # ZAP is the DAST engine and the compose `zap` service wires a live
+      # daemon on dast-net (ZAP_API_URL=http://zap:8090 on secscan-dast). Enabled so the
+      # `dast` profile drives the daemon (src/dast/zap-runner.ts) against vuln-app over the
+      # egress-less dast-net; with no daemon reachable the runner honestly skips (ZAP_API_URL unset).
+      zap: { enabled: true }
+      nuclei: { enabled: true }
+      strix: { enabled: false }
+      hexstrike: { enabled: false }
+
+    # vuln-app is a compose service name, not loopback, so it needs an explicit
+    # allowlist entry with a reason and expiry (ADR-0003 default-deny).
+    allowlist:
+      hosts: ["vuln-app:3000"]
+      allow_non_local: true
+      reason: "compose-internal intentionally-vulnerable test target on the egress-less dast-net"
+      expires: "2027-12-31T00:00:00Z"
+
+    ai:
+      enabled: false
+      provider: deepseek
+      model: null
+      api_key_env: null
+      base_url: null
+      reverify: true
+
+    report:
+      formats: [markdown, sarif]
+      out_dir: /scan-out
+
+    notify:
+      github_issue:
+        enabled: false
+        repo: null
+        token_env: SECPATROL_ISSUE_TOKEN
+      slack:
+        enabled: false
+        webhook_env: null
+      email:
+        enabled: false
+      defectdojo:
+        enabled: false
+        url: null
+        token_env: null
+
+    state_dir: null
+
+  # Local-LLM profile: the default scanner set plus AI reverify against your own
+  # OpenAI-compatible inference server (e.g. Ollama; see `base_url`; $0,
+  # keyless, budget-exempt as a local hostname; step/time limits still apply).
+  # Needs a route to that host from the container (runs on the egress-capable
+  # secscan-net): `docker compose run secscan run --config /app/secscan.yaml --profile ai-local`.
+  ai-local:
+    target:
+      repo:
+        path: /scan/target
+        url: null
+        branch: null
+        token_env: null
+      aws:
+        role_arn_env: null
+        external_id_env: null
+      urls: []
+
+    scanners:
+      npm_audit: { enabled: true }
+      semgrep: { enabled: true, rulesets: [p/security-audit, p/default] }
+      gitleaks: { enabled: true }
+      trivy_fs: { enabled: true }
+      zizmor: { enabled: true }
+      checkov: { enabled: false }
+      trivy_config: { enabled: false }
+      terraformer: { enabled: false }
+      prowler: { enabled: false }
+      zap: { enabled: false }
+      nuclei: { enabled: false }
+      strix: { enabled: false }
+      hexstrike: { enabled: false }
+
+    allowlist:
+      hosts: []
+      allow_non_local: false
+      reason: null
+      expires: null
+
+    ai:
+      enabled: true
+      provider: openai-compatible
+      # The model is an example: set one that your inference server serves.
+      model: qwen2.5-coder:32b
+      api_key_env: null           # local endpoint, keyless
+      base_url: http://inference-host:11434/v1   # adjust the host/port to your inference server
+      local: true                 # self-hosted on your network: keyless, $0, exempt from the USD budget
+      reverify: true
+      limits:
+        max_steps: 300
+        max_minutes: 60
+
+    report:
+      formats: [markdown, sarif]
+      out_dir: /scan-out
+
+    notify:
+      github_issue:
+        enabled: true
+        repo: your-org/secscan-reports   # central reports repo; null = scanned repo
+        token_env: SECPATROL_ISSUE_TOKEN
+      slack:
+        enabled: false
+        webhook_env: null
+      email:
+        enabled: false
+      defectdojo:
+        enabled: false
+        url: null
+        token_env: null
+
+    state_dir: null

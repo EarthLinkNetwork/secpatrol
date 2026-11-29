@@ -1,0 +1,259 @@
+{
+  "check_type": "terraform",
+  "results": {
+    "failed_checks": [
+      {
+        "check_id": "CKV_AWS_260",
+        "bc_check_id": "BC_AWS_NETWORKING_67",
+        "check_name": "Ensure no security groups allow ingress from 0.0.0.0:0 to port 80",
+        "check_result": {
+          "result": "FAILED",
+          "evaluated_keys": [
+            "ingress/[0]/from_port",
+            "ingress/[0]/to_port",
+            "ingress/[0]/cidr_blocks",
+            "ingress/[0]/ipv6_cidr_blocks"
+          ]
+        },
+        "code_block": [
+          [
+            7,
+            "resource \"aws_security_group\" \"open\" {\n"
+          ],
+          [
+            8,
+            "  name = \"allow-everything\"\n"
+          ],
+          [
+            9,
+            "  ingress {\n"
+          ],
+          [
+            10,
+            "    from_port   = 0\n"
+          ],
+          [
+            11,
+            "    to_port     = 65535\n"
+          ],
+          [
+            12,
+            "    protocol    = \"tcp\"\n"
+          ],
+          [
+            13,
+            "    cidr_blocks = [\"0.0.0.0/0\"]\n"
+          ],
+          [
+            14,
+            "  }\n"
+          ],
+          [
+            15,
+            "}\n"
+          ]
+        ],
+        "file_path": "/main.tf",
+        "file_abs_path": "/tmp/vuln-repo/main.tf",
+        "repo_file_path": "/main.tf",
+        "file_line_range": [
+          7,
+          15
+        ],
+        "resource": "aws_security_group.open",
+        "evaluations": null,
+        "check_class": "checkov.terraform.checks.resource.aws.SecurityGroupUnrestrictedIngress80",
+        "fixed_definition": null,
+        "entity_tags": null,
+        "caller_file_path": null,
+        "caller_file_line_range": null,
+        "resource_address": null,
+        "severity": null,
+        "bc_category": null,
+        "benchmarks": null,
+        "description": null,
+        "short_description": null,
+        "vulnerability_details": null,
+        "connected_node": null,
+        "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/ensure-aws-security-groups-do-not-allow-ingress-from-00000-to-port-80",
+        "details": [],
+        "check_len": null,
+        "definition_context_file_path": "/tmp/vuln-repo/main.tf"
+      },
+      {
+        "check_id": "CKV_AWS_16",
+        "bc_check_id": "BC_AWS_GENERAL_4",
+        "check_name": "Ensure all data stored in the RDS is securely encrypted at rest",
+        "check_result": {
+          "result": "FAILED",
+          "evaluated_keys": [
+            "storage_encrypted"
+          ]
+        },
+        "code_block": [
+          [
+            17,
+            "resource \"aws_db_instance\" \"db\" {\n"
+          ],
+          [
+            18,
+            "  identifier          = \"vuln-db\"\n"
+          ],
+          [
+            19,
+            "  engine              = \"postgres\"\n"
+          ],
+          [
+            20,
+            "  instance_class      = \"db.t3.micro\"\n"
+          ],
+          [
+            21,
+            "  allocated_storage   = 20\n"
+          ],
+          [
+            22,
+            "  username            = \"admin\"\n"
+          ],
+          [
+            23,
+            "  password            = \"SuperSecret123!\"\n"
+          ],
+          [
+            24,
+            "  publicly_accessible = true\n"
+          ],
+          [
+            25,
+            "  storage_encrypted   = false\n"
+          ],
+          [
+            26,
+            "  skip_final_snapshot = true\n"
+          ],
+          [
+            27,
+            "}\n"
+          ]
+        ],
+        "file_path": "/main.tf",
+        "file_abs_path": "/tmp/vuln-repo/main.tf",
+        "repo_file_path": "/main.tf",
+        "file_line_range": [
+          17,
+          27
+        ],
+        "resource": "aws_db_instance.db",
+        "evaluations": null,
+        "check_class": "checkov.terraform.checks.resource.aws.RDSEncryption",
+        "fixed_definition": null,
+        "entity_tags": null,
+        "caller_file_path": null,
+        "caller_file_line_range": null,
+        "resource_address": null,
+        "severity": null,
+        "bc_category": null,
+        "benchmarks": null,
+        "description": null,
+        "short_description": null,
+        "vulnerability_details": null,
+        "connected_node": null,
+        "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/general-4",
+        "details": [],
+        "check_len": null,
+        "definition_context_file_path": "/tmp/vuln-repo/main.tf"
+      },
+      {
+        "check_id": "CKV_AWS_353",
+        "bc_check_id": "BC_AWS_LOGGING_47",
+        "check_name": "Ensure that RDS instances have performance insights enabled",
+        "check_result": {
+          "result": "FAILED",
+          "evaluated_keys": [
+            "performance_insights_enabled"
+          ]
+        },
+        "code_block": [
+          [
+            17,
+            "resource \"aws_db_instance\" \"db\" {\n"
+          ],
+          [
+            18,
+            "  identifier          = \"vuln-db\"\n"
+          ],
+          [
+            19,
+            "  engine              = \"postgres\"\n"
+          ],
+          [
+            20,
+            "  instance_class      = \"db.t3.micro\"\n"
+          ],
+          [
+            21,
+            "  allocated_storage   = 20\n"
+          ],
+          [
+            22,
+            "  username            = \"admin\"\n"
+          ],
+          [
+            23,
+            "  password            = \"SuperSecret123!\"\n"
+          ],
+          [
+            24,
+            "  publicly_accessible = true\n"
+          ],
+          [
+            25,
+            "  storage_encrypted   = false\n"
+          ],
+          [
+            26,
+            "  skip_final_snapshot = true\n"
+          ],
+          [
+            27,
+            "}\n"
+          ]
+        ],
+        "file_path": "/main.tf",
+        "file_abs_path": "/tmp/vuln-repo/main.tf",
+        "repo_file_path": "/main.tf",
+        "file_line_range": [
+          17,
+          27
+        ],
+        "resource": "aws_db_instance.db",
+        "evaluations": null,
+        "check_class": "checkov.terraform.checks.resource.aws.RDSInstancePerformanceInsights",
+        "fixed_definition": null,
+        "entity_tags": null,
+        "caller_file_path": null,
+        "caller_file_line_range": null,
+        "resource_address": null,
+        "severity": null,
+        "bc_category": null,
+        "benchmarks": null,
+        "description": null,
+        "short_description": null,
+        "vulnerability_details": null,
+        "connected_node": null,
+        "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-logging-policies/bc-aws-353",
+        "details": [],
+        "check_len": null,
+        "definition_context_file_path": "/tmp/vuln-repo/main.tf"
+      }
+    ]
+  },
+  "summary": {
+    "passed": 10,
+    "failed": 3,
+    "skipped": 0,
+    "parsing_errors": 0,
+    "resource_count": 3,
+    "checkov_version": "3.4.1"
+  }
+}

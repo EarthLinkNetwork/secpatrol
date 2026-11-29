@@ -1,0 +1,21 @@
+# secscan scanner-tool checksums (ADR-0002: supply-chain pinning).
+#
+# Every GitHub-release binary bundled into the image is verified against the
+# sha256 below with `sha256sum -c` during build; a mismatch fails the build.
+# These values were taken from the official release checksum files for the
+# versions pinned in ADR-0002 (supercronic has no published checksum asset, so
+# its value is the sha256 of the release binary itself, verified as an ELF).
+#
+# Regeneration (version bump): fetch the new official checksum, update this file
+# and the ADR-0002 version table in the SAME PR, and require CI green. The image
+# never self-updates at runtime (trivy-db / KEV / EPSS data excepted).
+#
+# nuclei-templates has no published checksum asset; its value is the sha256 of
+# the release tag source archive, computed on download at pin time. Templates
+# are baked into the image at this pinned version (-duc disables auto-update).
+
+9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  gitleaks_8.24.3_linux_x64.tar.gz
+c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0  trivy_0.76.1_Linux-64bit.tar.gz
+234c12cc5288af071abdcd6f854245b6067345556e1235cf96b76725c1004357  nuclei_3.4.10_linux_amd64.zip
+cc232108374e8e2b537045f2d5eaa1229f619db314c3ba6a14d38b35dc0aa123  supercronic-linux-amd64
+00184ad496302cd1dd3cf4b0b1c3aa45d6b35057f7bdf17e932318185ba0ac50  nuclei-templates-10.5.1.zip

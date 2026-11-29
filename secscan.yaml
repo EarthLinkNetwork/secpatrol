@@ -1,0 +1,441 @@
+# secscan.yaml — example configuration.
+#
+# This is the single source of truth for a scan run. Validate it any time with:
+#     secscan validate -c secscan.yaml
+#
+# Secrets are NEVER written here. Fields ending in `_env` hold the NAME of an
+# environment variable, and secscan reads the value from the environment at run
+# time. The defaults below cost $0: the AI layer is off, DAST is off, and the
+# cloud/infra scanners are off — only the free static/dependency scanners run.
+
+version: 1
+
+profiles:
+  # The default profile: free static + dependency scanning of the local repo.
+  # `secscan run` uses this profile unless you pass `--profile <name>`.
+  default:
+    target:
+      repo:
+        path: .          # scan this checkout; or set `url` + `token_env` for a remote repo
+        url: null
+        branch: null
+        # Read token for cloning a remote target repo — the NAME, never the value.
+        # In GitHub Actions this is a read-only PAT, passed as an Actions secret or
+        # injected by an external secrets manager; harmless while `url` is null (the local path is used directly).
+        token_env: SECPATROL_TARGET_TOKEN
+      # Cloud posture scanning is off by default; fill these in only for the `aws` profile.
+      aws:
+        role_arn_env: null
+        external_id_env: null
+      # DAST target URLs. Must be allow-listed below (ADR-0003 default-deny).
+      urls: []
+
+    scanners:
+      # --- free static / dependency (the $0 default set) ---
+      npm_audit: { enabled: true }                      # Node dependency advisories
+      semgrep: { enabled: true, rulesets: [p/security-audit, p/default] }
+      gitleaks: { enabled: true }                       # committed-secret detection
+      trivy_fs: { enabled: true }                       # filesystem vuln/secret scan
+      zizmor: { enabled: true }                         # GitHub Actions workflow audit
+      checkov: { enabled: false }                       # IaC misconfig (enable for terraform/k8s repos)
+      trivy_config: { enabled: false }                  # IaC/Dockerfile misconfig
+      # --- cloud / infra (need credentials; off by default) ---
+      terraformer: { enabled: false }
+      prowler: { enabled: false }                       # AWS posture; use with target.aws
+      # --- DAST (need a running target + allowlist; off by default) ---
+      zap: { enabled: false }
+      nuclei: { enabled: false }
+      # --- experimental AI-driven (off by default) ---
+      strix: { enabled: false }
+      hexstrike: { enabled: false }
+
+    # ADR-0003: default-deny. Scanning any non-local target requires an explicit
+    # opt-in with a reason and a future expiry, plus the host on the list.
+    allowlist:
+      hosts: []                 # e.g. ["127.0.0.1:3000"] for the local vuln-app
+      allow_non_local: false
+      reason: null
+      expires: null             # ISO-8601; required (and must be in the future) when allow_non_local is true
+
+    # ADR-0005: AI reverify is OFF by default ($0). When enabled it re-checks
+    # findings to cut false positives. `api_key_env` is an env-var NAME.
+    ai:
+      enabled: false
+      provider: deepseek        # deepseek | openai | anthropic | gemini | openai-compatible
+      model: null
+      api_key_env: null
+      base_url: null            # set for openai-compatible / a local GPU endpoint
+      reverify: true
+      # Budget / runaway guards (ADR-0005). The values below are the defaults;
+      # uncomment to override. Local endpoints (localhost / *.local, or `local: true`) cost $0 and
+      # are exempt from the USD budget.
+      # budget:
+      #   per_run_usd: 0.5
+      #   per_month_usd: 5
+      # limits:
+      #   max_steps: 300
+      #   max_minutes: 60
+
+    report:
+      formats: [markdown, sarif]
+      out_dir: ./secscan-out
+
+    # Where reports and the diff baseline live between runs.
+    #   kind: local  (default) — keep them on the local filesystem (out_dir /
+    #                 state_dir). Nothing leaves the host.
+    #   kind: git             — clone a private repo, read the previous baseline
+    #                 from it, and commit + push this run's reports and state.
+    #                 This is what makes run 2 diff against run 1 on a fresh
+    #                 (e.g. containerised / CI) checkout. The token is read from
+    #                 the env-var NAMED by git.token_env (never written here).
+    store:
+      kind: local
+      git:
+        repo: your-org/secscan-reports   # owner/name of the private store repo
+        # `state` branch, never `main`. In Actions it is written with github.token, so
+        # exclude the `state` branch from the branch rules that protect `main`.
+        branch: state
+        token_env: SECPATROL_REPORTS_TOKEN          # env-var NAME holding the PAT
+        path_prefix: secpatrol                       # subdir inside the repo for state + reports
+
+    # Default notification channel is a GitHub issue; Slack/email/DefectDojo are off.
+    notify:
+      github_issue:
+        enabled: true
+        # Where issues are opened/updated. Leave null to use the scanned repo.
+        # This config routes all findings to the central reports repo (same repo as the
+        # `git` report store), so operators see one issue list across projects.
+        # Deployments whose token cannot reach this repo (e.g. GitHub Actions'
+        # github.token) remap the target via SECSCAN_NOTIFY_REPO — the env
+        # override wins over this value.
+        repo: your-org/secscan-reports
+        token_env: SECPATROL_ISSUE_TOKEN
+      slack:
+        enabled: false
+        webhook_env: null
+      email:
+        enabled: false
+      defectdojo:
+        enabled: false
+        url: null
+        token_env: null
+
+    state_dir: null             # baseline for diffing; resolution: this value > SECSCAN_STATE_DIR env > ./.secscan-state
+
+  # Local-LLM profile: same free scanner set as `default`,
+  # but AI reverify is ON against your own OpenAI-compatible inference server
+  # (e.g. Ollama; see `base_url`). $0 external cost (local hostname => budget-exempt;
+  # the step/time limits still apply), keyless, and code never leaves your network.
+  # Run with: secscan run --profile ai-local
+  ai-local:
+    target:
+      repo:
+        path: .
+        url: null
+        branch: null
+        token_env: null
+      aws:
+        role_arn_env: null
+        external_id_env: null
+      urls: []
+
+    scanners:
+      npm_audit: { enabled: true }
+      semgrep: { enabled: true, rulesets: [p/security-audit, p/default] }
+      gitleaks: { enabled: true }
+      trivy_fs: { enabled: true }
+      zizmor: { enabled: true }
+      checkov: { enabled: false }
+      trivy_config: { enabled: false }
+      terraformer: { enabled: false }
+      prowler: { enabled: false }
+      zap: { enabled: false }
+      nuclei: { enabled: false }
+      strix: { enabled: false }
+      hexstrike: { enabled: false }
+
+    allowlist:
+      hosts: []
+      allow_non_local: false
+      reason: null
+      expires: null
+
+    ai:
+      enabled: true
+      provider: openai-compatible
+      # The model is an example: set one that your inference server serves.
+      model: qwen2.5-coder:32b
+      api_key_env: null           # local endpoint, keyless
+      base_url: http://inference-host:11434/v1   # adjust the host/port to your inference server
+      local: true                 # self-hosted on your network: keyless, $0, exempt from the USD budget
+      reverify: true
+      # budget is exempt for local endpoints ($0); steps/minutes still cap runaways.
+      limits:
+        max_steps: 300
+        max_minutes: 60
+
+    report:
+      formats: [markdown, sarif]
+      out_dir: ./secscan-out
+
+    notify:
+      github_issue:
+        enabled: true
+        repo: your-org/secscan-reports   # central reports repo (see `default`)
+        token_env: SECPATROL_ISSUE_TOKEN
+      slack:
+        enabled: false
+        webhook_env: null
+      email:
+        enabled: false
+      defectdojo:
+        enabled: false
+        url: null
+        token_env: null
+
+    state_dir: null
+
+  # DAST profile (integration tier): spider + active-scan the throwaway
+  # vuln-app served inside the compose `dast-net`. The target is addressed by the
+  # compose service name `vuln-app:3000` (containers cannot reach each other over
+  # `localhost`), so it is a non-local host and the allowlist must opt it in
+  # explicitly with a reason + future expiry (ADR-0003 default-deny, fail-closed).
+  # The ZAP context include/exclude are machine-generated from `allowlist.hosts`
+  # (ADR-0003), so the session can never reach a host outside this list.
+  # Run with: docker compose --profile dast up  (secscan-dast runs --profile dast)
+  dast:
+    target:
+      repo:
+        path: .
+        url: null
+        branch: null
+        token_env: null
+      aws:
+        role_arn_env: null
+        external_id_env: null
+      # The only authorized DAST target: the local throwaway vuln-app on dast-net.
+      urls: [http://vuln-app:3000]
+
+    scanners:
+      # Static/dependency scanners stay off here; this profile is DAST-only.
+      npm_audit: { enabled: false }
+      semgrep: { enabled: false, rulesets: [p/security-audit, p/default] }
+      gitleaks: { enabled: false }
+      trivy_fs: { enabled: false }
+      zizmor: { enabled: false }
+      checkov: { enabled: false }
+      trivy_config: { enabled: false }
+      terraformer: { enabled: false }
+      prowler: { enabled: false }
+      # --- DAST: on for this profile ---
+      zap: { enabled: true }
+      nuclei: { enabled: true }
+      strix: { enabled: false }
+      hexstrike: { enabled: false }
+
+    # Exactly one non-local host is authorized: the compose vuln-app. Anything else
+    # fails closed at assertAllowedTarget and is excluded from the ZAP context.
+    allowlist:
+      hosts: [vuln-app:3000]
+      allow_non_local: true
+      reason: local throwaway vuln-app on the internal compose dast-net (integration DAST)
+      expires: '2027-01-01T00:00:00Z'
+
+    ai:
+      enabled: false
+      provider: deepseek
+      model: null
+      api_key_env: null
+      base_url: null
+      reverify: true
+
+    report:
+      formats: [markdown, sarif]
+      out_dir: ./secscan-out
+
+    notify:
+      github_issue:
+        enabled: true
+        repo: your-org/secscan-reports   # central reports repo (see `default`)
+        token_env: SECPATROL_ISSUE_TOKEN
+      slack:
+        enabled: false
+        webhook_env: null
+      email:
+        enabled: false
+      defectdojo:
+        enabled: false
+        url: null
+        token_env: null
+
+    state_dir: null
+
+  # AWS posture profile: Prowler only,
+  # run from GitHub Actions with short-lived OIDC credentials (SecurityAudit +
+  # ViewOnlyAccess). No repo/DAST scanners here — the repo profiles cover those.
+  # Run with: secscan run --profile aws -c secscan.yaml
+  aws:
+    target:
+      repo:
+        path: .
+        url: null
+        branch: null
+        token_env: null           # no repo clone in this profile
+      aws:
+        # Actions path: short-lived credentials arrive in the environment from the
+        # OIDC action output, so role_arn_env stays null. docker-compose users
+        # instead set role_arn_env (e.g. SECPATROL_AWS_ROLE_ARN — the NAME) so
+        # Prowler assumes the role itself from long-lived IAM keys.
+        role_arn_env: null
+        external_id_env: null
+        # Scanned regions. Partial-scan accounting is per service×region.
+        regions: [us-east-1, ap-northeast-1, us-west-2]
+        # The scan credentials must belong to this assumed role (sts caller-identity
+        # check in the Prowler runner); anything else fails closed.
+        expected_role_name: secpatrol-audit
+      urls: []
+
+    scanners:
+      npm_audit: { enabled: false }
+      semgrep: { enabled: false, rulesets: [p/security-audit, p/default] }
+      gitleaks: { enabled: false }
+      trivy_fs: { enabled: false }
+      zizmor: { enabled: false }
+      checkov: { enabled: false }
+      trivy_config: { enabled: false }
+      terraformer: { enabled: false }
+      prowler: { enabled: true }   # the only scanner in this profile
+      zap: { enabled: false }
+      nuclei: { enabled: false }
+      strix: { enabled: false }
+      hexstrike: { enabled: false }
+
+    allowlist:
+      hosts: []
+      allow_non_local: false
+      reason: null
+      expires: null
+
+    ai:
+      enabled: false
+      provider: deepseek
+      model: null
+      api_key_env: null
+      base_url: null
+      reverify: true
+
+    report:
+      formats: [markdown, sarif]
+      out_dir: ./secscan-out
+
+    # Baseline/reports live in the central reports repo on the `state` branch
+    # (written with github.token in Actions).
+    store:
+      kind: git
+      git:
+        repo: your-org/secscan-reports
+        branch: state
+        token_env: SECPATROL_REPORTS_TOKEN
+        path_prefix: secpatrol
+
+    notify:
+      github_issue:
+        enabled: true
+        repo: your-org/secscan-reports   # central reports repo (see `default`)
+        token_env: SECPATROL_ISSUE_TOKEN
+      slack:
+        enabled: false
+        webhook_env: null
+      email:
+        enabled: false
+      defectdojo:
+        enabled: false
+        url: null
+        token_env: null
+
+    state_dir: null
+
+  # GitHub Actions self-scan profile:
+  # the same free scanner set as `default`, but baseline + outbox persist to the
+  # EXECUTING repo's `state` branch instead of a local folder — so run N+1 diffs
+  # against run N even though every Actions runner starts from a fresh checkout.
+  # `repo: null` means "use GITHUB_REPOSITORY" (src/core/store.ts fallback), and
+  # notify `repo: null` means "the scanned repo" — both writable by github.token
+  # with the scan job's `contents: write` + `issues: write` permissions, no PAT.
+  # Used by examples/github-actions/secpatrol-repo-scan.yml.
+  actions:
+    target:
+      repo:
+        path: .          # the workflow scans its own checkout
+        url: null
+        branch: null
+        token_env: SECPATROL_TARGET_TOKEN
+      aws:
+        role_arn_env: null
+        external_id_env: null
+      urls: []
+
+    scanners:
+      # Same $0 static/dependency set as `default` — provisioned by the scan
+      # action's `install-scanners: 'true'` input (pip hash-locked + pinned
+      # gitleaks/trivy tarballs, same versions/checksums as docker/checksums.txt).
+      npm_audit: { enabled: true }
+      semgrep: { enabled: true, rulesets: [p/security-audit, p/default] }
+      gitleaks: { enabled: true }
+      trivy_fs: { enabled: true }
+      zizmor: { enabled: true }
+      checkov: { enabled: false }
+      trivy_config: { enabled: false }
+      terraformer: { enabled: false }
+      prowler: { enabled: false }
+      zap: { enabled: false }
+      nuclei: { enabled: false }
+      strix: { enabled: false }
+      hexstrike: { enabled: false }
+
+    allowlist:
+      hosts: []
+      allow_non_local: false
+      reason: null
+      expires: null
+
+    ai:
+      enabled: false
+      provider: deepseek
+      model: null
+      api_key_env: null
+      base_url: null
+      reverify: true
+
+    report:
+      formats: [markdown, sarif]
+      out_dir: ./secscan-out
+
+    # Baseline/outbox/reports live on the executing repo's own `state` branch
+    # (repo: null → GITHUB_REPOSITORY), written with github.token.
+    store:
+      kind: git
+      git:
+        repo: null
+        branch: state
+        token_env: SECPATROL_REPORTS_TOKEN
+        path_prefix: secpatrol
+
+    notify:
+      github_issue:
+        enabled: true
+        # null = open issues in the scanned repo itself: github.token cannot
+        # reach the central reports repo.
+        repo: null
+        token_env: SECPATROL_ISSUE_TOKEN
+      slack:
+        enabled: false
+        webhook_env: null
+      email:
+        enabled: false
+      defectdojo:
+        enabled: false
+        url: null
+        token_env: null
+
+    state_dir: null

@@ -1,0 +1,326 @@
+# secpatrol scan composite action.
+#
+# 前提 (呼び出し側 workflow の責務):
+#   - secpatrol を checkout 済みであること (config と docker/prowler.lock.txt を読むため)。
+#   - build action の artifact を download-artifact で展開済みで、その場所を
+#     `artifact-path` で渡すこと。検査で動かす JS は artifact の dist/ のみ
+#     (action_path 側のコードは動かさない。action.yml の run step 自体は
+#     action_path 由来で、これは受け入れているリスク)。
+#   - build job と同じ runner label・同じ node-version で呼ぶこと。
+#   - AWS job では aws-actions/configure-aws-credentials を
+#     `output-credentials: true`・`output-env-credentials: false` で呼び、
+#     その outputs を aws-access-key-id 等の inputs に渡すこと (
+#     資格情報は最後の実行 step の env にだけ入り、秘密の管理ツールの install など
+#     他の step からは見えない)。
+#
+# secret の渡し方は 2 モード:
+#   - direct モード: `target-token` に PAT を直接渡す (Actions secret 運用)。
+#   - 外部の秘密の管理ツールのモード (例: dotvault): `dotvault-token` を渡す。
+#     SECPATROL_TARGET_TOKEN は、そのツール (`dotvault-project` で指定する project /
+#     `dotvault-env`) が注入する。Actions secret は DOTVAULT_TOKEN の 1 つだけ。
+# どちらのモードでも issue/reports への書き込みは `github.token` を
+# `issue-token`・`reports-token` に渡す (書き込みに PAT は使わない)。
+#
+# scanner 本体 (node dist/cli.js) は次の whitelist どおりの環境だけを持つ:
+#   PATH HOME RUNNER_TEMP GITHUB_REPOSITORY SECSCAN_NOTIFY_REPO
+#   SECPATROL_TARGET_TOKEN SECPATROL_ISSUE_TOKEN SECPATROL_REPORTS_TOKEN
+#   + (AWS job のみ) AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+# それ以外 (GITHUB_TOKEN や ACTIONS_* を含む) は `env -i` で落とす。
+name: secpatrol scan
+description: >-
+  Run the secscan CLI from a build artifact with a whitelisted environment
+  (env -i), secrets passed directly or injected by an external secrets manager,
+  and optional hash-pinned Prowler.
+inputs:
+  profile:
+    description: secscan profile name (-p).
+    required: true
+  config:
+    description: Path to the secscan config file (-c), relative to the workspace.
+    required: false
+    default: secscan.yaml
+  artifact-path:
+    description: >-
+      Directory where the workflow downloaded the build artifact
+      (contains dist/, package.json, package-lock.json).
+    required: true
+  node-version:
+    description: Node.js version. MUST match the build job's node-version.
+    required: false
+    default: '22.23.4'
+  dotvault-token:
+    description: >-
+      DOTVAULT_TOKEN. Non-empty selects dotvault mode (secrets injected by the
+      external secrets manager); empty selects direct mode (target-token required instead).
+    required: false
+    default: ''
+  dotvault-project:
+    description: dotvault project name. Required in dotvault mode (no default).
+    required: false
+    default: ''
+  dotvault-env:
+    description: >-
+      dotvault environment name (dotvault mode). Pass the environment name
+      you use in your own secrets manager; `development` is only a fallback.
+    required: false
+    default: development
+  target-token:
+    description: >-
+      SECPATROL_TARGET_TOKEN (read-only PAT for the scanned repo) in direct
+      mode. Ignored in dotvault mode (dotvault injects it).
+    required: false
+    default: ''
+  issue-token:
+    description: 'SECPATROL_ISSUE_TOKEN. Pass `github.token` (issues: write).'
+    required: false
+    default: ''
+  reports-token:
+    description: 'SECPATROL_REPORTS_TOKEN. Pass `github.token` (contents: write).'
+    required: false
+    default: ''
+  require-target-token:
+    description: >-
+      Fail when SECPATROL_TARGET_TOKEN is empty ('true'/'false'): in direct
+      mode before the scan starts, and in dotvault mode after secret injection.
+      Set 'false' for profiles that never read the target repo (e.g. aws,
+      which scans via OIDC credentials only).
+    required: false
+    default: 'true'
+  notify-repo:
+    description: SECSCAN_NOTIFY_REPO (owner/repo for issue notification).
+    required: false
+    default: ''
+  aws-access-key-id:
+    description: From configure-aws-credentials outputs (AWS job only).
+    required: false
+    default: ''
+  aws-secret-access-key:
+    description: From configure-aws-credentials outputs (AWS job only).
+    required: false
+    default: ''
+  aws-session-token:
+    description: From configure-aws-credentials outputs (AWS job only).
+    required: false
+    default: ''
+  install-prowler:
+    description: Install Prowler into a venv from the hash-pinned lock ('true'/'false').
+    required: false
+    default: 'false'
+  prowler-lock:
+    description: >-
+      Path to the hash-pinned Prowler requirements lock. Empty resolves to
+      docker/prowler.lock.txt in the repository this action ships in.
+    required: false
+    default: ''
+  install-scanners:
+    description: >-
+      Install the free repo scanners the default/actions profiles enable
+      (semgrep + zizmor via the hash-pinned lockfile, gitleaks + trivy via
+      checksum-verified release tarballs) ('true'/'false').
+    required: false
+    default: 'false'
+  exit-zero-on-findings:
+    description: Pass --exit-zero-on-findings to the CLI ('true'/'false').
+    required: false
+    default: 'false'
+  python-version:
+    description: >-
+      Python the hash-pinned venvs (install-prowler / install-scanners) are
+      built against. MUST equal the `# secpatrol-runtime-python:` marker at the
+      top of docker/prowler.lock.txt — the lock resolves wheels for exactly this
+      interpreter, so pinning it (instead of trusting the runner's drifting
+      system python3) is what keeps `--only-binary :all:` able to find every
+      wheel. tests/unit/actions-supply-chain.test.ts asserts the two agree.
+    required: false
+    default: '3.12'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: ${{ inputs.node-version }}
+    - name: install runtime dependencies next to the artifact
+      shell: bash
+      env:
+        SECSCAN_ARTIFACT: ${{ inputs.artifact-path }}
+      run: |
+        set -euo pipefail
+        # インストール時にコードを動かさない: --ignore-scripts 固定。
+        npm ci --omit=dev --ignore-scripts --no-audit --no-fund --prefix "$SECSCAN_ARTIFACT"
+    # Pin the interpreter the hash-pinned venvs are built against. Without this the
+    # venv uses the runner's system python3, which drifts with the image (ubuntu-latest
+    # bumped it past the versions prowler.lock.txt has wheels for → `numpy==2.2.6: no
+    # matching distribution` under --only-binary). setup-python must be its OWN uses:
+    # step (not folded into the install run script, which the unit test drives under a
+    # python3 shim) and SHA-pinned (ADR-0002).
+    - name: set up pinned Python for the hash-pinned venvs
+      if: ${{ inputs.install-prowler == 'true' || inputs.install-scanners == 'true' }}
+      uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: install prowler (hash-pinned venv)
+      if: ${{ inputs.install-prowler == 'true' }}
+      shell: bash
+      env:
+        PROWLER_LOCK: ${{ inputs.prowler-lock }}
+        SECSCAN_ARTIFACT: ${{ inputs.artifact-path }}
+      run: |
+        set -euo pipefail
+        LOCK="${PROWLER_LOCK:-}"
+        if [ -z "$LOCK" ]; then
+          LOCK="$GITHUB_ACTION_PATH/../../../docker/prowler.lock.txt"
+        fi
+        python3 -m venv "$RUNNER_TEMP/prowler-venv"
+        # 全依存を hash 固定 + wheel のみ (インストール時にコードを動かさない)。
+        "$RUNNER_TEMP/prowler-venv/bin/pip" install \
+          --require-hashes --only-binary ':all:' --no-deps -r "$LOCK"
+        # wheel の無い依存（hash 固定の sdist 例外）は、この job では build しない。
+        # この job は OIDC の token を持つ (id-token: write) ので、sdist の build のコードが動くと
+        # AWS の資格に手が届く。build の job（secret も id-token も無い）が
+        # build action の `prowler-wheels: 'true'` で wheel にして artifact に入れたものを、
+        # sha256 の一覧で確かめてから wheel だけで入れる。無ければ止める（fail-closed）。
+        SDIST="$(dirname "$LOCK")/prowler.sdist-exceptions.txt"
+        if [ -f "$SDIST" ]; then
+          WH="$SECSCAN_ARTIFACT/prowler-wheelhouse"
+          if [ ! -f "$WH/SHA256SUMS" ]; then
+            echo "::error::$WH/SHA256SUMS is missing: build the artifact with the build action's prowler-wheels: 'true' (sdists are never built in the scan job)" >&2
+            exit 1
+          fi
+          if command -v sha256sum >/dev/null 2>&1; then SHACHECK=(sha256sum --strict -c SHA256SUMS); else SHACHECK=(shasum -a 256 --strict -c SHA256SUMS); fi
+          if ! ( cd "$WH" && "${SHACHECK[@]}" >/dev/null 2>&1 ); then
+            echo "::error::a prebuilt wheel in $WH does not match SHA256SUMS" >&2
+            exit 1
+          fi
+          # Only the wheels SHA256SUMS lists may be visible to --find-links (an extra .whl could win).
+          if [ "$(cd "$WH" && ls -1 *.whl 2>/dev/null | sort)" != "$(awk '{print $2}' "$WH/SHA256SUMS" | sed 's/^\*//' | sort)" ]; then
+            echo "::error::$WH holds wheels that SHA256SUMS does not list (or the reverse)" >&2
+            exit 1
+          fi
+          grep -oE '^[A-Za-z0-9][A-Za-z0-9._-]*==[^ ;\\]+' "$SDIST" > "$RUNNER_TEMP/prowler-sdist-pins.txt"
+          "$RUNNER_TEMP/prowler-venv/bin/pip" install \
+            --no-index --find-links "$WH" --only-binary ':all:' --no-deps \
+            -r "$RUNNER_TEMP/prowler-sdist-pins.txt"
+        fi
+        # venv の bin を先頭に: prowler と、runner の sts 検査が使う python3/boto3 を解決する。
+        echo "$RUNNER_TEMP/prowler-venv/bin" >> "$GITHUB_PATH"
+    # default/actions profile が有効にする repo scanner 群を導入する。
+    # version と checksum は docker/requirements.lock.txt・docker/checksums.txt
+    # (docker/Dockerfile と同じ版・checksum) に固定。Python は上の setup-python で固定した版を使い
+    # (lockfile の wheel 解決を runner の system python3 ドリフトから切り離す)、sudo は
+    # 使わず venv と $RUNNER_TEMP 配下の bin を GITHUB_PATH に積むだけ (install-prowler と同じ流儀)。
+    - name: install scanners (hash-pinned)
+      if: ${{ inputs.install-scanners == 'true' }}
+      shell: bash
+      env:
+        GITLEAKS_VERSION: '8.24.3'
+        TRIVY_VERSION: '0.76.1'
+        GITLEAKS_SHA256: 9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c
+        TRIVY_SHA256: c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0
+      run: |
+        set -euo pipefail
+        # semgrep 1.183.0 / zizmor 1.31.1 / checkov 3.4.1 + 全 transitive を sha256 固定で venv へ。
+        LOCK="$GITHUB_ACTION_PATH/../../../docker/requirements.lock.txt"
+        python3 -m venv "$RUNNER_TEMP/scanners-venv"
+        # 全依存を hash 固定 + wheel のみ (install-prowler と同じ流儀)。--require-hashes だけだと
+        # sdist のビルド実行と、build isolation 経由の未固定ビルド依存取得を許してしまう。この step は
+        # OIDC request token 等の資格情報が環境にあり得るため、インストール時にコードを一切動かさない
+        "$RUNNER_TEMP/scanners-venv/bin/pip" install \
+          --require-hashes --only-binary ':all:' --no-deps -r "$LOCK"
+        # wheel の無い依存 (requirements.sdist-exceptions.txt) は、この job では build しない。この job は
+        # OIDC の token を持ちうるので、sdist の build のコードを動かせない (prowler と
+        # 同じ理由)。今は全依存に cp312/linux wheel があり例外ファイルは無い。足す時は prowler と同じく
+        # build の job で wheel にする仕組みを先に作ること。それまでは file があれば止める (fail-closed)。
+        SDIST="$(dirname "$LOCK")/requirements.sdist-exceptions.txt"
+        if [ -f "$SDIST" ]; then
+          echo "::error::$SDIST exists, but sdists are never built in the scan job (build them into wheels in the build job first, as prowler-wheels does)" >&2
+          exit 1
+        fi
+        # gitleaks + trivy は checksum 検証済み tarball から $RUNNER_TEMP の bin へ (no sudo)。
+        BIN="$RUNNER_TEMP/scanners-bin"
+        mkdir -p "$BIN"
+        DL="$(mktemp -d)"
+        cd "$DL"
+        # github.com への接続が一時的に失敗することがある (curl 28) ので、接続 30 秒で切り、全種類の失敗を 10 秒おきに 5 回まで取り直す (sha256 の検証は後で必ず通す)。
+        curl -fsSL --connect-timeout 30 --retry 5 --retry-delay 10 --retry-all-errors -o gitleaks.tar.gz \
+          "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+        curl -fsSL --connect-timeout 30 --retry 5 --retry-delay 10 --retry-all-errors -o trivy.tar.gz \
+          "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+        echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+        echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum -c -
+        tar -xzf gitleaks.tar.gz gitleaks
+        tar -xzf trivy.tar.gz trivy
+        install -m 0755 gitleaks trivy "$BIN/"
+        echo "$RUNNER_TEMP/scanners-venv/bin" >> "$GITHUB_PATH"
+        echo "$BIN" >> "$GITHUB_PATH"
+    # 秘密の管理ツール (dotvault) の install は実行 step より前に行い、この step の env には
+    # AWS_* もトークン類も置かない (資格情報は最後の実行 step の env にだけ入れる)。
+    - name: install dotvault (lockfile-pinned, no install scripts)
+      if: ${{ inputs.dotvault-token != '' }}
+      shell: bash
+      env:
+        # npm view @earthlink/dotvault@0.18.1 dist.integrity
+        # 0.16.0 以上が必要 (それより古い版は -p を渡しても作業ディレクトリの project-config.json を要求し、
+        # 呼び出し側の repo に設定ファイルが無いと VALIDATION_ERROR で落ちる)。
+        DOTVAULT_INTEGRITY: sha512-llOmNr6aq1NW2qHY5BN8vobSIsPEL5rDfsmMoQN/wdDTvTFv3hJhG+zRuUId8qNA6K9IZj9K8HrNLNvhDIRQPQ==
+      run: |
+        set -euo pipefail
+        # 依存を含む全 tarball の integrity は dotvault/package-lock.json に固定 (npm ci が検証する)。
+        # --ignore-scripts: keytar 等の install script を走らせない (DOTVAULT_TOKEN 経路は keytar を読み込まない)。
+        GOT="$(jq -r '.packages["node_modules/@earthlink/dotvault"].integrity' "$GITHUB_ACTION_PATH/dotvault/package-lock.json")"
+        if [ "$GOT" != "$DOTVAULT_INTEGRITY" ]; then echo "::error::dotvault lockfile integrity mismatch"; exit 1; fi
+        mkdir -p "$RUNNER_TEMP/dotvault"
+        cp "$GITHUB_ACTION_PATH/dotvault/package.json" "$GITHUB_ACTION_PATH/dotvault/package-lock.json" "$RUNNER_TEMP/dotvault/"
+        npm ci --prefix "$RUNNER_TEMP/dotvault" --ignore-scripts --omit=optional --no-audit --no-fund
+        echo "$RUNNER_TEMP/dotvault/node_modules/.bin" >> "$GITHUB_PATH"
+    - name: run secscan
+      shell: bash
+      env:
+        DOTVAULT_TOKEN: ${{ inputs.dotvault-token }}
+        # dotvault が file 形式の値を書き出す先を job ごとの一時領域にする。
+        TMPDIR: ${{ runner.temp }}
+        AWS_ACCESS_KEY_ID: ${{ inputs.aws-access-key-id }}
+        AWS_SECRET_ACCESS_KEY: ${{ inputs.aws-secret-access-key }}
+        AWS_SESSION_TOKEN: ${{ inputs.aws-session-token }}
+        SECSCAN_NOTIFY_REPO: ${{ inputs.notify-repo }}
+        SECPATROL_TARGET_TOKEN: ${{ inputs.target-token }}
+        SECPATROL_ISSUE_TOKEN: ${{ inputs.issue-token }}
+        SECPATROL_REPORTS_TOKEN: ${{ inputs.reports-token }}
+        SECSCAN_PROFILE: ${{ inputs.profile }}
+        SECSCAN_CONFIG: ${{ inputs.config }}
+        SECSCAN_ARTIFACT: ${{ inputs.artifact-path }}
+        SECSCAN_EXIT_ZERO: ${{ inputs.exit-zero-on-findings }}
+        SECSCAN_REQUIRE_TARGET_TOKEN: ${{ inputs.require-target-token }}
+        DV_PROJECT: ${{ inputs.dotvault-project }}
+        DV_ENV: ${{ inputs.dotvault-env }}
+      run: |
+        set -euo pipefail
+        # scanner 本体の環境は env -i で上記の whitelist だけに絞る。SECSCAN_*/DV_* は
+        # この wrapper shell が CLI 引数に変換して消費し、node の子環境には渡らない。
+        cat > "$RUNNER_TEMP/secscan-inner.sh" <<'INNER'
+        set -euo pipefail
+        # 鍵の注入の後で確かめる: dotvault モードで SECPATROL_TARGET_TOKEN が届かなかった時
+        # (鍵が無い・withheld など) に、対象を読めないまま検査が「成功」するのを防ぐ。
+        if [ "$SECSCAN_REQUIRE_TARGET_TOKEN" = "true" ] && [ -z "${SECPATROL_TARGET_TOKEN:-}" ]; then
+          echo "::error::SECPATROL_TARGET_TOKEN is empty after secret injection (require-target-token=true)"; exit 1
+        fi
+        args=("PATH=$PATH" "HOME=$HOME" "RUNNER_TEMP=$RUNNER_TEMP" "GITHUB_REPOSITORY=$GITHUB_REPOSITORY")
+        for k in SECSCAN_NOTIFY_REPO SECPATROL_TARGET_TOKEN SECPATROL_ISSUE_TOKEN SECPATROL_REPORTS_TOKEN \
+                 AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN; do
+          if [ -n "${!k:-}" ]; then args+=("$k=${!k}"); fi
+        done
+        cmd=(node "$SECSCAN_ARTIFACT/dist/cli.js" run -c "$SECSCAN_CONFIG" -p "$SECSCAN_PROFILE")
+        if [ "$SECSCAN_EXIT_ZERO" = "true" ]; then cmd+=(--exit-zero-on-findings); fi
+        exec env -i "${args[@]}" "${cmd[@]}"
+        INNER
+        if [ -n "${DOTVAULT_TOKEN:-}" ]; then
+          # dotvault モード: SECPATROL_TARGET_TOKEN は dotvault run が注入する。
+          if [ -z "${DV_PROJECT:-}" ]; then
+            echo "::error::dotvault mode requires the dotvault-project input"; exit 1
+          fi
+          dotvault run -p "$DV_PROJECT" -E "$DV_ENV" -- bash "$RUNNER_TEMP/secscan-inner.sh"
+        else
+          if [ "$SECSCAN_REQUIRE_TARGET_TOKEN" = "true" ] && [ -z "${SECPATROL_TARGET_TOKEN:-}" ]; then
+            echo "::error::direct mode requires target-token (or pass dotvault-token)"; exit 1
+          fi
+          bash "$RUNNER_TEMP/secscan-inner.sh"
+        fi

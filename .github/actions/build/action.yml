@@ -1,0 +1,112 @@
+# secpatrol build composite action.
+# id-token も secrets も持たない job で実行する前提: ここでは devDependencies を含む
+# 素の `npm ci` + `npm run build` を行い、実行に必要な最小セット
+# (dist/ + package.json + package-lock.json) だけを artifact に載せる。
+# scan job は artifact 側で `npm ci --omit=dev --ignore-scripts` を行うため、
+# build と scan は同じ runner label・同じ Node 版で呼び出すこと。
+#
+# 別リポジトリから `uses: EarthLinkNetwork/secpatrol/.github/actions/build@<SHA>` で
+# 呼ばれても動くよう、build は呼び出し側の workspace ($GITHUB_WORKSPACE) ではなく、
+# この action 自身の source ツリー (= $GITHUB_ACTION_PATH/../../.. = secpatrol repo の
+# チェックアウト) を対象に走る。source-path でこれを上書きできる。
+name: secpatrol build
+description: >-
+  Build the secscan CLI (npm ci + npm run build) and upload dist/ +
+  package.json + package-lock.json as an artifact for the scan job.
+inputs:
+  node-version:
+    description: Node.js version. MUST match the scan job's node-version.
+    required: false
+    default: '22.23.4'
+  artifact-name:
+    description: Name of the uploaded build artifact.
+    required: false
+    default: secscan-dist
+  source-path:
+    description: >-
+      secscan の source ツリー (package.json のある dir)。空のときは
+      $GITHUB_ACTION_PATH/../../.. (= この action を含む secpatrol repo の
+      チェックアウト) を使う。別 repo から uses で呼ぶときはこの既定で動く。
+    required: false
+    default: ''
+  prowler-wheels:
+    description: >-
+      'true' builds the hash-pinned sdist exceptions of docker/prowler.lock.txt
+      (docker/prowler.sdist-exceptions.txt) into wheels HERE — in the build job, which
+      holds no secrets and no id-token — and ships them in the artifact
+      (prowler-wheelhouse/ + SHA256SUMS). The scan action's install-prowler then installs
+      wheels only and never runs sdist build code next to the OIDC token.
+    required: false
+    default: 'false'
+  python-version:
+    description: Python the wheels are built for. MUST equal the scan action's python-version.
+    required: false
+    default: '3.12'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: ${{ inputs.node-version }}
+    - name: build secscan
+      shell: bash
+      env:
+        SOURCE_PATH: ${{ inputs.source-path }}
+      run: |
+        set -euo pipefail
+        SRC="${SOURCE_PATH:-}"
+        if [ -z "$SRC" ]; then
+          # action 自身の source ツリー: .github/actions/build から 3 つ上が repo root。
+          SRC="$GITHUB_ACTION_PATH/../../.."
+        fi
+        if [ ! -f "$SRC/package.json" ]; then
+          echo "::error::source-path '$SRC' has no package.json (resolved from '${SOURCE_PATH:-<action_path>}')"
+          exit 1
+        fi
+        # 以降の upload-artifact は path を $GITHUB_WORKSPACE 基準で解決するため、
+        # 絶対パスに正規化して GITHUB_ENV 経由で渡す。
+        SRC="$(cd "$SRC" && pwd)"
+        echo "SECSCAN_SOURCE=$SRC" >> "$GITHUB_ENV"
+        cd "$SRC"
+        npm ci
+        npm run build
+    - name: set up pinned Python for the prowler sdist wheels
+      if: ${{ inputs.prowler-wheels == 'true' }}
+      uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: build prowler sdist exceptions into wheels (no secrets, no id-token)
+      if: ${{ inputs.prowler-wheels == 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        DOCKER="$SECSCAN_SOURCE/docker"
+        SDIST="$DOCKER/prowler.sdist-exceptions.txt"
+        BUILD_DEPS="$DOCKER/prowler.sdist-build-deps.txt"
+        WH="$SECSCAN_SOURCE/prowler-wheelhouse"
+        mkdir -p "$WH"
+        if [ -f "$SDIST" ]; then
+          if [ ! -f "$BUILD_DEPS" ]; then
+            echo "::error::$SDIST exists but $BUILD_DEPS is missing: cannot build sdists without a hash-pinned build backend" >&2
+            exit 1
+          fi
+          python3 -m venv "$RUNNER_TEMP/prowler-wheel-venv"
+          # The build backend itself: hash-locked wheels only (installing it runs no code).
+          "$RUNNER_TEMP/prowler-wheel-venv/bin/pip" install \
+            --require-hashes --only-binary ':all:' --no-deps -r "$BUILD_DEPS"
+          # The sdists: hash-locked; built with the pinned backend only (no build isolation fetch).
+          "$RUNNER_TEMP/prowler-wheel-venv/bin/pip" wheel \
+            --require-hashes --no-build-isolation --no-deps -w "$WH" -r "$SDIST"
+        fi
+        ( cd "$WH" && { ls *.whl >/dev/null 2>&1 && sha256sum *.whl || true; } > SHA256SUMS )
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        # 3 つのパスの最小共通祖先が $SECSCAN_SOURCE なので、artifact の root には
+        # dist/ + package.json + package-lock.json がそのまま載る (中身の契約は不変)。
+        path: |
+          ${{ env.SECSCAN_SOURCE }}/dist
+          ${{ env.SECSCAN_SOURCE }}/package.json
+          ${{ env.SECSCAN_SOURCE }}/package-lock.json
+          ${{ env.SECSCAN_SOURCE }}/prowler-wheelhouse
+        if-no-files-found: error

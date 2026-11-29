@@ -1,0 +1,24 @@
+# Build-time dependencies for the hash-pinned sdist exceptions (prowler.sdist-exceptions.txt).
+#
+# Why this file exists:
+#   `pip install --require-hashes --no-deps` pins the SDIST tarball itself, but a source
+#   distribution still runs a PEP-517 build backend to produce a wheel. Under the default
+#   build *isolation* pip silently creates a throwaway environment and fetches the backend
+#   (setuptools/wheel) from PyPI WITHOUT hash pinning — an unpinned, network-fetched code
+#   path that executes at install time, exactly what the supply-chain discipline forbids.
+#
+# Fix: pin the build backend here with hashes and install the sdists with
+# `--no-build-isolation`, so the ONLY setuptools/wheel used are these verified wheels and
+# nothing is fetched behind pip's back. The BUILD action (prowler-wheels: 'true', a job with no
+# secrets and no id-token) installs this file first (--require-hashes --only-binary :all: --no-deps),
+# then builds the sdist exceptions into wheels with --no-build-isolation. The scan action never
+# builds sdists; it installs those prebuilt wheels only.
+#
+# Python note: the CI runner is Python 3.12, whose venv no longer provisions setuptools/
+# wheel by default, so they MUST be present here for --no-build-isolation to find a backend.
+#
+# Keep versions current; refresh hashes from PyPI when bumping (sha256 of the *.whl).
+setuptools==84.2.1 \
+    --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2
+wheel==0.48.0 \
+    --hash=sha256:3217dcc807155e45db462d7ef2431f5ddda0d7273b700d05a67b271ceb1287ab

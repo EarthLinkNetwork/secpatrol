@@ -1,0 +1,12 @@
+# Python-packaged scanners (ADR-0002 §4). Pinned to the exact versions in the
+# ADR-0002 version table. For production builds these pins are expanded to a
+# fully hash-locked lockfile with:
+#
+#     pip install pip-tools
+#     pip-compile --generate-hashes --output-file requirements.lock.txt requirements.txt
+#
+# and the Dockerfile then installs with `pip install --require-hashes -r
+# requirements.lock.txt`. The lockfile is committed and regenerated only via PR.
+semgrep==1.183.0
+checkov==3.4.1
+zizmor==1.31.1

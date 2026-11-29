@@ -1,0 +1,461 @@
+# CI for the composite actions: exercises the real build → artifact → scan
+# chain on every PR, so a regression in .github/actions/{build,scan} is caught before a
+# consuming repo hits it. The scan job runs in direct mode with a smoke config that has
+# every scanner disabled — it proves the artifact boots and the action wiring works
+# without needing any credentials. All actions hash-pinned (ADR-0002).
+name: action-ci
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Which runner the jobs use. The repo variable SECPATROL_CI_RUNS_ON holds the runs-on value as JSON:
+#   unset (a fork, the public repo)  -> GitHub-hosted ubuntu-latest (free for public repos)
+#   '["self-hosted","linux","x64"]' -> your own runners (no GitHub minutes)
+# Do not point a PUBLIC repo at self-hosted runners: a pull request from a fork would run its
+# code on your machine. The jobs need git, curl, jq, tar, sha256sum, python3 (+venv) and a
+# writable $RUNNER_TEMP; node and python come from setup-node / setup-python.
+
+jobs:
+  # Run unit tests + typecheck in CI so verification is machine-checked on every PR.
+  test:
+    runs-on: ${{ fromJSON(vars.SECPATROL_CI_RUNS_ON || '"ubuntu-latest"') }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.23.4'
+      - name: unit tests + typecheck
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npx vitest run
+          npx tsc -p tsconfig.json --noEmit
+      # ADR-0008: the dashboard page in a real browser (chromium via the pinned playwright
+      # devDependency): no network request, no console error, 5,000 findings drawn and filtered within
+      # 1 second, 50,000 still open (times printed for the ADR). No secrets, read-only token.
+      # Browsers go to $RUNNER_TEMP (a self-hosted image may ship a read-only PLAYWRIGHT_BROWSERS_PATH).
+      # Only a GitHub-hosted runner installs the OS packages (apt + sudo); a self-hosted image must
+      # already carry them.
+      - name: dashboard browser test
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
+            npx playwright install --with-deps chromium
+          else
+            npx playwright install chromium
+          fi
+          npx vitest run -c vitest.browser.config.ts
+      # 回帰の test: scan action の dotvault モードは、呼び出し側の
+      # workspace に project-config.json が無くても `dotvault run -p <project> -E <env>` が動く版で無いと
+      # VALIDATION_ERROR で落ちる (0.16.0 より古い版はそうなる・0.16.0 以上は -p/-E だけで認証の段へ進む)。
+      # この test は、pin した CLI がその古い版に戻っていないことを確かめる。
+      # CI に dotvault の token は無いので、scan action と同じ手順で pin した CLI を入れ、token 無しで実行し、
+      # 落ちる段が認証 (AUTH_REQUIRED) であって設定ファイル (VALIDATION_ERROR) ではないことを確かめる。
+      # install の手順は .github/actions/scan/action.yml の "install dotvault" step と同じにしてある
+      # (integrity は action.yml の DOTVAULT_INTEGRITY を読んで照合するので、版を上げる時に 2 か所がずれると落ちる)。
+      - name: install the pinned dotvault CLI the same way as the scan action
+        id: dv-install
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          DV=".github/actions/scan/dotvault"
+          WANT="$(sed -nE 's/^[[:space:]]*DOTVAULT_INTEGRITY:[[:space:]]*(sha512-[A-Za-z0-9+/=]+)[[:space:]]*$/\1/p' .github/actions/scan/action.yml)"
+          GOT="$(jq -r '.packages["node_modules/@earthlink/dotvault"].integrity' "$DV/package-lock.json")"
+          if [ -z "$WANT" ] || [ "$GOT" != "$WANT" ]; then
+            echo "::error::dotvault lockfile integrity ($GOT) does not match action.yml DOTVAULT_INTEGRITY ($WANT)"; exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/dotvault"
+          cp "$DV/package.json" "$DV/package-lock.json" "$RUNNER_TEMP/dotvault/"
+          npm ci --prefix "$RUNNER_TEMP/dotvault" --ignore-scripts --omit=optional --no-audit --no-fund
+      - name: without project-config.json and without a token, dotvault run fails at AUTH_REQUIRED, not VALIDATION_ERROR
+        if: ${{ !cancelled() && steps.dv-install.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          WS="$(mktemp -d)"; HOMEDIR="$(mktemp -d)"
+          if [ -e "$WS/project-config.json" ] || [ -e "$GITHUB_WORKSPACE/project-config.json" ]; then
+            echo "::error::project-config.json unexpectedly exists"; exit 1
+          fi
+          cd "$WS"
+          # shell: bash は -e 付きで動くので、期待する非ゼロ終了 (exit 3) は || で受け取る
+          RC=0
+          env -i PATH="$PATH" HOME="$HOMEDIR" "$RUNNER_TEMP/dotvault/node_modules/.bin/dotvault" \
+            run -p example-project -E development -- true > "$RUNNER_TEMP/dv-out.txt" 2>&1 || RC=$?
+          cat "$RUNNER_TEMP/dv-out.txt"
+          if grep -q 'VALIDATION_ERROR' "$RUNNER_TEMP/dv-out.txt"; then
+            echo "::error::pinned dotvault CLI still requires project-config.json (VALIDATION_ERROR)"; exit 1
+          fi
+          if ! grep -q 'AUTH_REQUIRED' "$RUNNER_TEMP/dv-out.txt" || [ "$RC" -ne 3 ]; then
+            echo "::error::expected AUTH_REQUIRED (exit 3) without a token, got exit $RC"; exit 1
+          fi
+          echo "ok: reached the auth stage without project-config.json (exit $RC)"
+
+  build:
+    runs-on: ${{ fromJSON(vars.SECPATROL_CI_RUNS_ON || '"ubuntu-latest"') }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/build
+        with:
+          # prowler-install (and any install-prowler scan) needs the sdist exceptions as wheels
+          # built here, in a job with no secrets / id-token.
+          prowler-wheels: 'true'
+
+  # Cross-repo invocation: prove build → scan works when invoked from a *consumer* repo
+  # whose workspace has NO secpatrol source at its root — the shape of
+  # `uses: EarthLinkNetwork/secpatrol/.github/actions/<name>@<SHA>`. secpatrol is checked
+  # out into a subdir (_action), standing in for the tree GitHub materializes under
+  # _actions/ for a pinned ref. build must compile _action's own source (the workspace
+  # root has no package.json, so the pre-source-path behaviour would fail here); scan must
+  # read the config from the consumer workspace while resolving its scanner locks from
+  # _action — both install paths run here so that lock resolution is
+  # actually exercised from an external workspace (the workspace has no docker/ locks,
+  # asserted below, so a workspace-relative lock regression fails this job). An explicit source-path override build + a no-package.json guard probe run here
+  # too. Self-contained (own build → own artifact), so it needs no `needs:`.
+  caller-sim:
+    runs-on: ${{ fromJSON(vars.SECPATROL_CI_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    steps:
+      - name: assert the consumer workspace has no secpatrol source at its root
+        run: |
+          set -euo pipefail
+          # If secpatrol's package.json ever sits at the workspace root here, build's old
+          # workspace-relative behaviour would pass by accident and hide a cross-repo regression.
+          if [ -f package.json ]; then
+            echo "::error::consumer workspace unexpectedly has secpatrol's package.json at its root"; exit 1
+          fi
+          # Same for the scanner locks: install-prowler/install-scanners below only prove
+          # action-side resolution if the workspace itself has no docker/ locks to fall
+          # back on.
+          if [ -e docker/requirements.lock.txt ] || [ -e docker/prowler.lock.txt ]; then
+            echo "::error::consumer workspace unexpectedly has secpatrol lock files at its root"; exit 1
+          fi
+      - name: checkout secpatrol into _action (stands in for the pinned @SHA action ref)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: _action
+      # A copy of the source tree with a marker in package.json. The
+      # default build (no source-path) targets _action, so building the marked copy is
+      # only possible if the override is honoured — the marker in the artifact proves
+      # both "npm ran in the specified dir" and "the same dir was handed to upload".
+      - name: prepare a marked source tree for the source-path override build
+        run: |
+          set -euo pipefail
+          cp -a _action vendored-src
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('vendored-src/package.json','utf8'));p['x-secpatrol-ci']='source-path-override';fs.writeFileSync('vendored-src/package.json',JSON.stringify(p,null,2)+'\n');"
+      - name: build from a consumer repo (source-path defaults to the action's own tree)
+        uses: ./_action/.github/actions/build
+        with:
+          # distinct from the `build` job's artifact so both can upload in one run.
+          artifact-name: secscan-dist-caller
+          # the install-prowler scan below needs the sdist wheels (built here, not in scan).
+          prowler-wheels: 'true'
+      - name: build with an explicit source-path override
+        uses: ./_action/.github/actions/build
+        with:
+          source-path: vendored-src
+          artifact-name: secscan-dist-caller-override
+      - name: guard probe — build must fail when source-path has no package.json
+        id: build-guard
+        continue-on-error: true
+        uses: ./_action/.github/actions/build
+        with:
+          source-path: does-not-exist
+          artifact-name: secscan-dist-caller-guard
+      - name: assert build guard failed
+        run: |
+          if [ "${{ steps.build-guard.outcome }}" != "failure" ]; then
+            echo "::error::build did not fail for a source-path without package.json (outcome: ${{ steps.build-guard.outcome }})"
+            exit 1
+          fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: secscan-dist-caller-override
+          path: override-dist
+      - name: assert the override artifact was built from the marked tree
+        run: |
+          set -euo pipefail
+          test -f override-dist/dist/cli.js
+          grep -q '"x-secpatrol-ci": "source-path-override"' override-dist/package.json
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: secscan-dist-caller
+          path: secscan-dist
+      - name: write the consumer's smoke config (lives in the consumer workspace, not _action)
+        run: |
+          cat > ci-smoke.yaml <<'EOF'
+          version: 1
+          profiles:
+            ci-smoke:
+              scanners:
+                semgrep: { enabled: false }
+                gitleaks: { enabled: false }
+                trivy_fs: { enabled: false }
+                npm_audit: { enabled: false }
+                zizmor: { enabled: false }
+                checkov: { enabled: false }
+                trivy_config: { enabled: false }
+                terraformer: { enabled: false }
+                prowler: { enabled: false }
+                zap: { enabled: false }
+                nuclei: { enabled: false }
+                strix: { enabled: false }
+                hexstrike: { enabled: false }
+          EOF
+      - name: scan from a consumer repo (config from the consumer ws, locks from _action)
+        uses: ./_action/.github/actions/scan
+        with:
+          profile: ci-smoke
+          config: ci-smoke.yaml
+          artifact-path: secscan-dist
+          require-target-token: 'false'
+          # Run BOTH install paths from the consumer workspace. The
+          # locks only exist under _action (this workspace has no docker/, asserted in
+          # the first step), so a workspace-relative regression in the action's
+          # $GITHUB_ACTION_PATH/../../../docker/*.lock.txt resolution fails here.
+          install-scanners: 'true'
+          install-prowler: 'true'
+      - name: assert scanners resolved from _action's locks into RUNNER_TEMP
+        run: |
+          set -euo pipefail
+          # Same probes as the prowler-install job, plus the scanners-venv/bin tools:
+          # everything must come from the $RUNNER_TEMP installs, not a system package.
+          command -v prowler | grep -q 'prowler-venv'
+          command -v semgrep | grep -q 'scanners-venv'
+          command -v zizmor | grep -q 'scanners-venv'
+          command -v gitleaks | grep -q 'scanners-bin'
+          command -v trivy | grep -q 'scanners-bin'
+          prowler --version
+          semgrep --version
+
+  scan-smoke:
+    needs: build
+    runs-on: ${{ fromJSON(vars.SECPATROL_CI_RUNS_ON || '"ubuntu-latest"') }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: secscan-dist
+          path: secscan-dist
+
+      # Minimal valid config: the schema requires every scanner key with an explicit
+      # `enabled`, everything else defaults. No scanner runs — this smoke-tests the
+      # action plumbing (env -i whitelist, artifact deps install, CLI boot), not a scan.
+      - name: write smoke config
+        run: |
+          cat > ci-smoke.yaml <<'EOF'
+          version: 1
+          profiles:
+            ci-smoke:
+              scanners:
+                semgrep: { enabled: false }
+                gitleaks: { enabled: false }
+                trivy_fs: { enabled: false }
+                npm_audit: { enabled: false }
+                zizmor: { enabled: false }
+                checkov: { enabled: false }
+                trivy_config: { enabled: false }
+                terraformer: { enabled: false }
+                prowler: { enabled: false }
+                zap: { enabled: false }
+                nuclei: { enabled: false }
+                strix: { enabled: false }
+                hexstrike: { enabled: false }
+          EOF
+
+      - name: scan action smoke run (direct mode, no credentials)
+        uses: ./.github/actions/scan
+        with:
+          profile: ci-smoke
+          config: ci-smoke.yaml
+          artifact-path: secscan-dist
+          require-target-token: 'false'
+
+      # The guard is the other half of the contract: with require-target-token left at its
+      # default and no token provided, the action must fail fast instead of scanning.
+      - name: guard probe — expect failure without target-token
+        id: guard
+        continue-on-error: true
+        uses: ./.github/actions/scan
+        with:
+          profile: ci-smoke
+          config: ci-smoke.yaml
+          artifact-path: secscan-dist
+
+      - name: assert guard probe failed
+        run: |
+          if [ "${{ steps.guard.outcome }}" != "failure" ]; then
+            echo "::error::require-target-token guard did not fail without a token (outcome: ${{ steps.guard.outcome }})"
+            exit 1
+          fi
+          echo "guard correctly refused to run without a target token"
+
+  # The install-prowler path (hash-locked venv + sdist exceptions): run the scan action with install-prowler enabled and assert the
+  # venv's prowler and boto3 actually boot on the runner the lock targets.
+  prowler-install:
+    needs: build
+    runs-on: ${{ fromJSON(vars.SECPATROL_CI_RUNS_ON || '"ubuntu-latest"') }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: secscan-dist
+          path: secscan-dist
+
+      - name: write smoke config
+        run: |
+          cat > ci-smoke.yaml <<'EOF'
+          version: 1
+          profiles:
+            ci-smoke:
+              scanners:
+                semgrep: { enabled: false }
+                gitleaks: { enabled: false }
+                trivy_fs: { enabled: false }
+                npm_audit: { enabled: false }
+                zizmor: { enabled: false }
+                checkov: { enabled: false }
+                trivy_config: { enabled: false }
+                terraformer: { enabled: false }
+                prowler: { enabled: false }
+                zap: { enabled: false }
+                nuclei: { enabled: false }
+                strix: { enabled: false }
+                hexstrike: { enabled: false }
+          EOF
+
+      - name: scan action with install-prowler (no scanner runs, install path only)
+        uses: ./.github/actions/scan
+        with:
+          profile: ci-smoke
+          config: ci-smoke.yaml
+          artifact-path: secscan-dist
+          require-target-token: 'false'
+          install-prowler: 'true'
+
+      # GITHUB_PATH entries from the action are prepended for subsequent steps, so the
+      # venv's prowler must be the one that resolves here.
+      - name: assert prowler + boto3 boot from the venv
+        run: |
+          set -euo pipefail
+          command -v prowler
+          command -v prowler | grep -q 'prowler-venv'
+          prowler --version
+          "$RUNNER_TEMP/prowler-venv/bin/python3" -c "import boto3; print('boto3', boto3.__version__)"
+
+      # The runner attributes a check's ERROR to its service through this map, read from the
+      # installed package's metadata. Prove it reads the real pinned package (and that the
+      # excluded Shodan check name exists there, so --excluded-check is not a typo).
+      - name: assert the check→service map reads the installed prowler
+        run: |
+          set -euo pipefail
+          node --input-type=module -e "import { CHECK_SERVICE_MAP_SCRIPT } from '$PWD/secscan-dist/dist/cspm/prowler-runner.js'; process.stdout.write(CHECK_SERVICE_MAP_SCRIPT)" > "$RUNNER_TEMP/check-map.py"
+          # same invocation as the runner: isolated mode, no AWS_* in the env
+          env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN \
+            python3 -I -c "$(cat "$RUNNER_TEMP/check-map.py")" > "$RUNNER_TEMP/check-map.json"
+          jq -e 'length > 300' "$RUNNER_TEMP/check-map.json"
+          jq -e '.ec2_instance_imdsv2_enabled == "ec2" and .iam_root_mfa_enabled == "iam" and .ec2_elastic_ip_shodan == "ec2"' "$RUNNER_TEMP/check-map.json"
+          # prowler helper modules (privilege_escalation etc.) map to their service, and so does a service module
+          jq -e '.privilege_escalation == "iam" and .image_inspection == "ecr" and .iam_service == "iam" and .ec2_service == "ec2"' "$RUNNER_TEMP/check-map.json"
+
+  # Prove the example workflow's story end-to-end —
+  # install-scanners provisions real scanners that actually RUN (the CLI fails a run with
+  # 0 checks, so a green run 1 means the scanners executed), and the git store persists
+  # baseline/outbox across runs on a `state` branch. The store is a local bare repo
+  # (file path, token_env null), so the job needs no credentials and never pushes to a
+  # real repo from CI; the GITHUB_REPOSITORY fallback itself is covered by unit tests.
+  scan-live:
+    needs: build
+    runs-on: ${{ fromJSON(vars.SECPATROL_CI_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: secscan-dist
+          path: secscan-dist
+
+      - name: create local state store (bare repo standing in for the state branch)
+        run: git init --bare -b main "$RUNNER_TEMP/state-store.git"
+
+      # Unquoted heredoc on purpose: $RUNNER_TEMP must expand so store.git.repo points at
+      # the bare repo above. Scanner set mirrors the `actions` profile's enabled scanners.
+      - name: write live config
+        run: |
+          cat > ci-live.yaml <<EOF
+          version: 1
+          profiles:
+            ci-live:
+              scanners:
+                semgrep: { enabled: true }
+                gitleaks: { enabled: true }
+                trivy_fs: { enabled: true }
+                npm_audit: { enabled: true }
+                zizmor: { enabled: true }
+                checkov: { enabled: false }
+                trivy_config: { enabled: false }
+                terraformer: { enabled: false }
+                prowler: { enabled: false }
+                zap: { enabled: false }
+                nuclei: { enabled: false }
+                strix: { enabled: false }
+                hexstrike: { enabled: false }
+              # notify.github_issue disabled in CI: an undeliverable notification is a red run (exit 2) by design, and CI has no issue token — so leave the channel off here instead of opening real GitHub issues on every PR.
+              notify:
+                github_issue:
+                  enabled: false
+              store:
+                kind: git
+                git:
+                  repo: ${RUNNER_TEMP}/state-store.git
+                  branch: state
+                  token_env: null
+          EOF
+
+      - name: scan run 1 (installs scanners, scans, seeds the baseline)
+        uses: ./.github/actions/scan
+        with:
+          profile: ci-live
+          config: ci-live.yaml
+          artifact-path: secscan-dist
+          require-target-token: 'false'
+          install-scanners: 'true'
+          exit-zero-on-findings: 'true'
+
+      - name: assert run 1 pushed the baseline to the state branch
+        run: |
+          set -euo pipefail
+          git -C "$RUNNER_TEMP/state-store.git" show state:secpatrol/ci-live/latest.json > /dev/null
+          COUNT="$(git -C "$RUNNER_TEMP/state-store.git" rev-list --count state)"
+          if [ "$COUNT" -ne 1 ]; then
+            echo "::error::expected 1 commit on the state branch after run 1, got $COUNT"; exit 1
+          fi
+
+      # Scanners stay on PATH (GITHUB_PATH persists for the rest of the job), so run 2
+      # exercises the returning-run path: clone the state branch, read run 1's baseline,
+      # commit + push the refreshed state on top of it.
+      - name: scan run 2 (diffs against run 1's persisted baseline)
+        uses: ./.github/actions/scan
+        with:
+          profile: ci-live
+          config: ci-live.yaml
+          artifact-path: secscan-dist
+          require-target-token: 'false'
+          exit-zero-on-findings: 'true'
+
+      - name: assert run 2 advanced the state branch
+        run: |
+          set -euo pipefail
+          COUNT="$(git -C "$RUNNER_TEMP/state-store.git" rev-list --count state)"
+          if [ "$COUNT" -ne 2 ]; then
+            echo "::error::expected 2 commits on the state branch after run 2, got $COUNT"; exit 1
+          fi
