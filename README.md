@@ -33,35 +33,66 @@ the last run**. The default configuration costs **$0**.
   sha256 checksum; the base image is pinned by digest; GitHub Actions are pinned
   by commit SHA (ADR-0002). The container runs as a **non-root** user.
 
-## Quick start
+## Quick start (5 minutes)
+
+**1. Install** (Node.js 22 or later):
 
 ```bash
-# 1. Copy the example config and edit it for your repo.
-cp secscan.yaml myscan.yaml
-
-# 2. Validate it.
-secscan validate -c myscan.yaml
-
-# 3. Run a scan (writes reports + diffs against the last run).
-secscan run -c myscan.yaml
+git clone https://github.com/EarthLinkNetwork/secpatrol.git
+cd secpatrol && npm ci && npm run build && npm link   # puts `secscan` on your PATH
 ```
 
-Or with Docker Compose (one-shot scan of `./target`):
+**2. Set up your repository with the wizard.** It looks at the repository, proposes the
+free scanners that fit it, and writes a valid `secscan.yaml`:
 
 ```bash
-SCAN_TARGET=/path/to/repo docker compose -f docker/compose.yaml run --rm secscan
+cd /path/to/your/repo
+secscan init          # a few questions; press Enter for the recommended answers
 ```
 
-To run on a schedule, bring up the `scheduler` service (supercronic, daily):
+**3. Scan, then look at the result:**
 
 ```bash
-docker compose -f docker/compose.yaml up -d scheduler
+secscan run                                                              # reports in ./secscan-out
+secscan dashboard --store .secscan-state --out secscan-out/dashboard.html  # open it in a browser
 ```
+
+Run `secscan run` again later: it reports only what is **new** since the last run.
+
+The scanners themselves (Semgrep, gitleaks, Trivy, zizmor, Checkov) are separate programs.
+`secscan init` tells you which ones are not installed. To skip installing them, use the Docker
+image, which has them all pinned and checksum-verified. Run these **from the secpatrol clone**
+(not from your repository). The image uses its own config, `docker/secscan.yaml` (it scans the
+mounted `/scan/target`), not the `secscan.yaml` the wizard wrote:
+
+```bash
+cd /path/to/secpatrol
+SCAN_TARGET=/path/to/your/repo docker compose -f docker/compose.yaml run --rm secscan       # one scan
+SCAN_TARGET=/path/to/your/repo docker compose -f docker/compose.yaml up -d scheduler        # daily
+docker compose -f docker/compose.yaml run --rm dashboard                                    # the dashboard
+# the results live in the Docker volume `secscan-out`; copy the page out to open it:
+docker compose -f docker/compose.yaml run --rm --entrypoint cat dashboard /scan-out/dashboard.html > dashboard.html
+```
+
+In Docker, issues go to the placeholder repository in `docker/secscan.yaml` only when
+`SECPATROL_ISSUE_TOKEN` is set; without it they are skipped. Edit that file before you set the token.
+
+**Run it every day on GitHub Actions instead:** `secscan init --actions` also writes
+`.github/workflows/secpatrol.yml` (pinned to the latest secpatrol commit). Commit `secscan.yaml`,
+the workflow and `.gitignore`, and push. New findings can open GitHub issues: the wizard asks
+(default no; with `--yes`, pass `--issues`). Issues and the `state` branch are visible to everyone who can
+read the repository. **On a public repository**, the baseline and the full reports on the branch `state` are
+public too, so do not use `--actions` there. Instead, create a **private** reports repository and run
+`external-central-scan.yml` from [examples/github-actions](examples/github-actions/README.md) in it: it clones
+the public repository through `target.repo.url` (read only) and keeps the baseline, the reports and the issues
+in the private repository (the wizard prints the same note). Files that already exist are never overwritten without `--force`. See [examples/github-actions](examples/github-actions/README.md)
+for scanning many repositories from one place.
 
 ## CLI
 
 | Command | What it does |
 | --- | --- |
+| `secscan init [-c <cfg>] [--target <dir>] [--actions [--issues] [--action-ref <sha>]] [--yes] [--force]` | The setup wizard: writes `secscan.yaml` (and a daily GitHub Actions workflow with `--actions`). Never overwrites without `--force`. |
 | `secscan validate -c <cfg>` | Parse and validate a config. Exit `0` valid, `2` invalid/missing. |
 | `secscan run -c <cfg> [-p <profile>]` | Run enabled scanners, diff against prior state, write reports, notify. |
 | `secscan report -i <report.json> -f markdown\|html\|sarif` | Re-render a stored report. |
@@ -223,7 +254,7 @@ file; `--remediation-file` to change it). Each run then counts, over the saved b
 **holes** (open, not ignored), **tasked** (a fix task is registered), **untriaged** (no task),
 **stalled** (the task is past `due`, or more than 3 hours past `since`), **ignored**, and the
 cumulative **fixed** / **found** totals. `history.md` starts with a one-line headline —
-`0 件` / heading to zero / stalled / untriaged — that never says zero when a scanner failed or was
+`0 件` (zero) / heading to zero / stalled / untriaged — that never says zero when a scanner failed or was
 skipped, and always shows the time it was computed (distrust it if older than 2 days). See ADR-0007.
 
 ```yaml
@@ -280,7 +311,8 @@ secscan dashboard --store ./.secscan-state --out dashboard.html
 git clone --depth 1 --branch state https://github.com/<you>/<reports-repo>.git store
 secscan dashboard --store store/secpatrol --out dashboard.html
 
-# Docker Compose: reads the state volume, writes secscan-out/dashboard.html (no network).
+# Docker Compose: reads the state volume, writes dashboard.html into the volume secscan-out (no network);
+# copy it out with: docker compose -f docker/compose.yaml run --rm --entrypoint cat dashboard /scan-out/dashboard.html > dashboard.html
 docker compose -f docker/compose.yaml run --rm dashboard
 ```
 
@@ -371,25 +403,45 @@ the container) are recorded as skipped, not failures.
   イメージは digest 固定、GitHub Actions は commit SHA 固定（ADR-0002）。コンテナは
   **非 root** で動作します。
 
-### 使い方
+### 使い方（5 分で始める）
+
+**1. 入れる**（Node.js 22 以上）:
 
 ```bash
-cp secscan.yaml myscan.yaml        # 例をコピーして自分のリポジトリ向けに編集
-secscan validate -c myscan.yaml    # 検証（OK=0 / 不正・無し=2）
-secscan run -c myscan.yaml         # スキャン実行（レポート出力＋前回との差分）
+git clone https://github.com/EarthLinkNetwork/secpatrol.git
+cd secpatrol && npm ci && npm run build && npm link   # `secscan` の命令が使えるようになる
 ```
 
-Docker Compose（`./target` を一度だけスキャン）:
+**2. wizard で設定を作る。** リポジトリを見て、合う無料の検査の道具を選び、そのまま使える `secscan.yaml` を書きます:
 
 ```bash
-SCAN_TARGET=/path/to/repo docker compose -f docker/compose.yaml run --rm secscan
+cd /path/to/your/repo
+secscan init          # いくつかの質問に答える（Enter で推奨の答え）
 ```
 
-定期実行（supercronic の `scheduler` サービス、日次）:
+**3. 検査して、結果を見る:**
 
 ```bash
-docker compose -f docker/compose.yaml up -d scheduler
+secscan run                                                              # 結果は ./secscan-out
+secscan dashboard --store .secscan-state --out secscan-out/dashboard.html  # ブラウザで開く
 ```
+
+次に `secscan run` を流すと、前回から**新しく出たもの**だけを知らせます。
+
+検査の道具（Semgrep・gitleaks・Trivy・zizmor・Checkov）は別のプログラムです。入っていない物は `secscan init` が教えます。入れずに使うなら、全部を版と checksum で固定して入れた Docker の image を使います。次の命令は、自分の repo ではなく **secpatrol を clone した dir で**打ちます。image は wizard が書いた `secscan.yaml` ではなく、自分の設定 `docker/secscan.yaml`（mount した `/scan/target` を検査する）を使います:
+
+```bash
+cd /path/to/secpatrol
+SCAN_TARGET=/path/to/your/repo docker compose -f docker/compose.yaml run --rm secscan       # 1 回だけ
+SCAN_TARGET=/path/to/your/repo docker compose -f docker/compose.yaml up -d scheduler        # 毎日
+docker compose -f docker/compose.yaml run --rm dashboard                                    # dashboard
+# 結果は Docker の volume `secscan-out` の中にあるので、ページを取り出して開く:
+docker compose -f docker/compose.yaml run --rm --entrypoint cat dashboard /scan-out/dashboard.html > dashboard.html
+```
+
+Docker では、`SECPATROL_ISSUE_TOKEN` がある時だけ、`docker/secscan.yaml` の仮の repo に issue を送ります（無ければ送らない）。token を入れる前にその file を直します。
+
+**GitHub Actions で毎日回す:** `secscan init --actions` で `.github/workflows/secpatrol.yml`（secpatrol の最新の commit に固定）も書きます。`secscan.yaml`・workflow・`.gitignore` を commit して push すると、毎日検査します。新しい指摘を GitHub の issue にもできます（wizard が聞きます。既定は no で、`--yes` の時は `--issues` を付けます。issue は repo を読める人全員に見えます）。**public の repo では** `state` の branch に入る baseline と報告の全文も公開されるので、`--actions` は使わず、**private** の reports repo を作り、そこで [examples/github-actions](examples/github-actions/README.md) の `external-central-scan.yml` を回します。public の repo は `target.repo.url` で読むだけで、baseline・報告・issue は private の repo に入ります（wizard も同じ注意を出します）。既にある file は `--force` が無いと上書きしません。たくさんの repo を 1 か所から検査する形は [examples/github-actions](examples/github-actions/README.md) にあります。
 
 ### 終了コード
 
@@ -416,7 +468,7 @@ stderr を含みうる）・秘密の値は入りません。詳細は各回の 
 穴になっている指摘ごとに、直す task を `.secscan-remediation.yaml`（ignore の file の隣・`--remediation-file`
 で変えられる）に登録します。毎回の検査が、保存した baseline について次を数えます: **穴**（無視していない
 もの）・**対応中**（task あり）・**未着手**（task なし）・**停滞**（`due` を過ぎた、または `since` から 3 時間を
-超えて解消していない）・**誤報**・**修正できた累計**・**見つかった累計**。`history.md` の先頭に 1 行の見出し
+超えて解消していない）・**受け入れ**（ignored）・**修正できた累計**・**見つかった累計**。`history.md` の先頭に 1 行の見出し
 （0 件 / 0 に向けて対応中 / 停滞 / 未着手あり）が出ます。検査器が失敗・skip した回は 0 件と言わず、見出しには
 いつの時点かが必ず出ます（2 日より古ければ信用しない）。詳しくは ADR-0007。
 
@@ -456,7 +508,7 @@ profile ごとの見出し（穴・受け入れ・直った・停滞・新規）
 secscan dashboard --store ./.secscan-state --out dashboard.html      # folder store（state_dir）
 git clone --depth 1 --branch state https://github.com/<you>/<reports-repo>.git store
 secscan dashboard --store store/secpatrol --out dashboard.html       # git store（<path_prefix>）
-docker compose -f docker/compose.yaml run --rm dashboard             # secscan-out/dashboard.html へ（通信なし）
+docker compose -f docker/compose.yaml run --rm dashboard             # volume secscan-out の中の dashboard.html へ（通信なし。取り出しは上の始め方の cat の行）
 ```
 
 `--profile <名前...>`（一部の profile だけ。画面に「一部の profile だけで判定」と出る）、

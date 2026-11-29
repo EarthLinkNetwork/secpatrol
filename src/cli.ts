@@ -3,7 +3,9 @@
 // Exit codes: 0 = clean (no new findings), 1 = new findings, 2 = error (including any
 // scanner that executed but failed — its baseline is preserved, never "resolved").
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, dirname, join, relative, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createInterface } from 'node:readline/promises';
 import { Command } from 'commander';
 
 import { parseConfig, getProfile, type Config, type Profile } from './config/schema.js';
@@ -30,6 +32,7 @@ import { loadStore } from './dashboard/load.js';
 import { buildDashboardData, DEFAULT_MAX_FINDINGS } from './dashboard/data.js';
 import { createMasker, IDENTITY_MASKER } from './dashboard/mask.js';
 import { renderDashboardHtml } from './dashboard/render.js';
+import { ALL_SCANNERS, detectProject, recommendScanners, renderConfig, renderWorkflow, type InitAnswers, type ScannerChoice } from './init/wizard.js';
 
 const EXIT_OK = 0;
 const EXIT_NEW = 1;
@@ -410,6 +413,117 @@ program
       process.stdout.write(`  NEW  ${f.severity.padEnd(8)} ${f.scanner} ${f.ruleId} ${f.fingerprint}\n`);
     }
     process.exit(c.new > 0 ? EXIT_NEW : EXIT_OK);
+  });
+
+const SCANNER_BIN: Record<ScannerChoice, string> = {
+  npm_audit: 'npm', semgrep: 'semgrep', gitleaks: 'gitleaks', trivy_fs: 'trivy', zizmor: 'zizmor', checkov: 'checkov', trivy_config: 'trivy',
+};
+const onPath = (bin: string) => (process.env.PATH ?? '').split(delimiter).some((d) => d !== '' && existsSync(join(d, bin)));
+
+/** The latest commit of the public secpatrol main, to pin the workflow's actions (ADR-0002). */
+function latestActionRef(): string {
+  try {
+    const out = execFileSync('git', ['ls-remote', 'https://github.com/EarthLinkNetwork/secpatrol.git', 'refs/heads/main'], {
+      encoding: 'utf8',
+      timeout: 20_000,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, // never stop to ask for a password
+    });
+    const sha = out.split(/\s/)[0] ?? '';
+    if (/^[0-9a-f]{40}$/.test(sha)) return sha;
+  } catch {
+    // fall through
+  }
+  return fail('could not read the latest secpatrol commit to pin the workflow; pass --action-ref <40-hex commit>');
+}
+
+program
+  .command('init')
+  .description('Set up secpatrol in a few questions: writes a valid secscan.yaml (and, if you want, a daily GitHub Actions workflow)')
+  .option('-c, --config <path>', 'config file to write', 'secscan.yaml')
+  .option('--target <path>', 'repository to scan', '.')
+  .option('-y, --yes', 'accept the recommended answers without asking', false)
+  .option('--actions', 'also write .github/workflows/secpatrol.yml (daily scan on GitHub Actions)', false)
+  .option('--issues', 'with --actions: open a GitHub issue for each new finding', false)
+  .option('--action-ref <sha>', 'commit of EarthLinkNetwork/secpatrol to pin in the workflow (default: the latest main)')
+  .option('--force', 'overwrite files that already exist', false)
+  .action(async (opts: { config: string; target: string; yes: boolean; actions: boolean; issues: boolean; actionRef?: string; force: boolean }) => {
+    const answers: InitAnswers = { targetPath: opts.target, scanners: [], issues: opts.issues, actions: opts.actions };
+    const interactive = !opts.yes && process.stdin.isTTY === true;
+    const rl = interactive ? createInterface({ input: process.stdin, output: process.stdout }) : null;
+    const ask = async (q: string, def: string) => (rl ? (await rl.question(`${q} [${def}] `)).trim() || def : def);
+    const yes = async (q: string, def: boolean) => /^y/i.test(await ask(`${q} (y/n)`, def ? 'y' : 'n'));
+    try {
+      if (rl) process.stdout.write('secpatrol setup — press Enter to take the answer in [brackets].\n\n');
+      answers.targetPath = await ask('Which repository should be scanned?', opts.target);
+      // Resolved from the current directory, as `secscan run` resolves repo.path.
+      const targetDir = resolve(answers.targetPath);
+      if (!existsSync(targetDir)) fail(`not found: ${targetDir}`);
+      if (rl) {
+        answers.actions = await yes('Also run it every day on GitHub Actions?', opts.actions);
+        // Off unless asked: on a public repository the issues (and the state branch) are public.
+        if (answers.actions) answers.issues = await yes('Open a GitHub issue for each new finding? (visible to everyone who can read the repo)', opts.issues);
+      }
+      const facts = detectProject(targetDir);
+      // (the `actions` profile always adds zizmor: it scans this repository, which gets the workflow)
+      const recommended = recommendScanners(facts);
+      if (rl) process.stdout.write(`\nFor this repository the free scanners are: ${recommended.join(', ')}\n`);
+      if (await yes('Use these scanners?', true)) answers.scanners = recommended;
+      else for (const id of ALL_SCANNERS) if (await yes(`  enable ${id}?`, recommended.includes(id))) answers.scanners.push(id);
+    } finally {
+      rl?.close();
+    }
+
+    const files: [string, string][] = [];
+    const config = renderConfig(answers);
+    const parsed = parseConfig(config);
+    if (!parsed.ok) fail(`internal error: the generated config is invalid:\n${parsed.errors.join('\n')}`);
+    files.push([opts.config, config]);
+    if (answers.actions) {
+      const ref = opts.actionRef ?? latestActionRef();
+      if (!/^[0-9a-f]{40}$/.test(ref)) fail('--action-ref must be a 40-hex commit');
+      files.push([join('.github', 'workflows', 'secpatrol.yml'), renderWorkflow(ref, relative(process.cwd(), resolve(opts.config)) || opts.config)]);
+    }
+    for (const [path] of files) {
+      if (existsSync(path) && !opts.force) fail(`${path} already exists (pass --force to overwrite)`);
+    }
+    for (const [path, body] of files) {
+      mkdirSync(dirname(resolve(path)), { recursive: true });
+      writeFileSync(path, body, 'utf8');
+      process.stdout.write(`wrote ${path}\n`);
+    }
+    // The reports and the baseline stay out of git, and out of the next scan (semgrep follows .gitignore).
+    // Both dirs are made in the current directory (out_dir / state_dir), so the .gitignore is there too.
+    const ignorePath = resolve('.gitignore');
+    const ignoreText = existsSync(ignorePath) ? readFileSync(ignorePath, 'utf8') : '';
+    const norm = (l: string) => l.trim().replace(/^\//, '').replace(/\/\*\*$/, '').replace(/\/$/, '');
+    const have = new Set(ignoreText.split(/\r?\n/).map(norm));
+    const add = ['secscan-out/', '.secscan-state/'].filter((l) => !have.has(norm(l)));
+    if (add.length > 0) {
+      const eol = ignoreText.includes('\r\n') ? '\r\n' : '\n';
+      const sep = ignoreText === '' || ignoreText.endsWith('\n') ? '' : eol;
+      writeFileSync(ignorePath, `${ignoreText}${sep}# secpatrol reports and baseline (secscan init)${eol}${add.join(eol)}${eol}`, 'utf8');
+      process.stdout.write(`added ${add.join(' ')} to ${relative(process.cwd(), ignorePath) || '.gitignore'}\n`);
+    }
+    if (answers.actions) {
+      process.stdout.write(
+        '\nNote: the daily workflow keeps the baseline and the full reports on the branch `state` of this repository.\n' +
+          'On a public repository everyone can read them (and the issues). For a public repository, keep the reports in a\n' +
+          'private repository instead: see examples/github-actions in the secpatrol repository.\n',
+      );
+    }
+    const missing = [...new Set(answers.scanners.map((s) => SCANNER_BIN[s]))].filter((b) => !onPath(b));
+    process.stdout.write(`\nscanners: ${answers.scanners.join(', ') || '(none)'}\n`);
+    if (answers.actions && !answers.scanners.includes('zizmor')) process.stdout.write('the `actions` profile also runs zizmor (it audits the workflow written here)\n');
+    if (missing.length > 0) {
+      process.stdout.write(`not installed here: ${missing.join(', ')} — install them, or use the Docker image that has them all (README "Quick start").\n`);
+    }
+    process.stdout.write(
+      `\nNext:\n  secscan validate -c ${opts.config}\n  secscan run -c ${opts.config}          # reports in ./secscan-out\n` +
+        `  secscan dashboard --store .secscan-state --out secscan-out/dashboard.html\n` +
+        (answers.actions ? `\nCommit ${[...files.map(([p]) => p), '.gitignore'].join(', ')} and push: the scan runs daily (or now, from the Actions tab).\n` : ''),
+    );
+    process.exit(EXIT_OK);
   });
 
 program

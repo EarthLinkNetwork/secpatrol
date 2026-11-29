@@ -46,11 +46,15 @@ tag/branch 参照は不可）。pin した版と build/scan の `node-version` �
 - **自分の repo を検査**（一般利用者）: `external-user-repo-scan.yml` ＋ `external-user.secscan.yaml`。
   scan job で自 repo を checkout し、`target.repo.path: .` でその checkout を検査します。対象 repo の読み取り
   PAT は不要（`require-target-token: 'false'`）。baseline/state と issue は自 repo へ `github.token` で書きます。
-- **別 repo を集約スキャン**（中央の reports repo）: `external-central-scan.yml` ＋
+  **public の repo では使わない**: `state` の branch に入る baseline と報告の全文、issue が誰にでも見えます
+  （`secscan init --actions` が書く workflow もこの形です）。public の repo は次の中央の形で検査します。
+- **別 repo を集約スキャン**（中央の reports repo・public の repo はこちら）: `external-central-scan.yml` ＋
   `external-central.secscan.yaml`。config の `target.repo.url` で対象 repo を clone して検査し、対象 repo の
-  読み取り PAT は Actions secret から渡します（`SECPATROL_TARGET_TOKEN`、下記 direct モード）。baseline/outbox は
+  読み取り PAT は Actions secret から渡します（`SECPATROL_TARGET_TOKEN`、下記 direct モード。対象が public の repo なら
+  PAT は要らず、workflow の scan の step に `require-target-token: 'false'` を足して省けます）。baseline/outbox は
   `store.git.repo: null` で **実行 repo（中央の reports repo）自身の `state` ブランチ**へ `github.token` で永続化し、
-  対象 repo には書きません。issue の通知先は `notify-repo: ${{ github.repository }}` で実行 repo に固定します
+  対象 repo には書きません。**中央の reports repo は必ず private にします**（報告と issue はここに入ります）。public の
+  repo は `target.repo.url` で clone して読むだけです。issue の通知先は `notify-repo: ${{ github.repository }}` で実行 repo に固定します
   （`SECSCAN_NOTIFY_REPO > config.repo > GITHUB_REPOSITORY` の優先順。`github.token` は対象 repo に届かないため）。
 
 ## secret を渡す 2 モード

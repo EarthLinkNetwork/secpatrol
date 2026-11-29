@@ -52,7 +52,7 @@ profiles:
     notify:
       github_issue:
         enabled: true
-        # null = 検査した repo に issue を作る、が github.token は対象 repo には届かない。
+        # null = 実行した repo (SECSCAN_NOTIFY_REPO が無ければ GITHUB_REPOSITORY) に issue を作る。github.token は対象 repo には届かない。
         # 集約先の実行 repo (中央の reports repo) に固定するため、workflow 側で
         # notify-repo: ${{ github.repository }} を渡す (SECSCAN_NOTIFY_REPO が優先される)。
         repo: null
