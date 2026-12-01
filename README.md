@@ -1,14 +1,52 @@
 # secpatrol
 
-Scheduled, comprehensive security scanning for your projects — one config file
-(`secscan.yaml`), `docker compose up`, and you get a diff of **what is new since
-the last run**. The default configuration costs **$0**.
+secpatrol checks your code for security problems and tells you only about the problems that are
+**new** since the last check. Problems that were already there are not reported again every time.
+The default setup costs **$0** and runs on your own computer.
 
-定期的に網羅的なセキュリティ検査を行い、**前回から新しく出たものだけ**を知らせる
-道具です。設定は `secscan.yaml` 一つ、起動は `docker compose up` だけ。既定の構成は
-**$0** です。（日本語の説明は[下部](#日本語)にあります。）
+secpatrol は、自分のコードのセキュリティの問題をチェックし、前のチェックから**新しく見つかった問題だけ**を
+知らせる道具です。既定の構成なら費用はかかりません。（日本語の説明は[下](#日本語)にあります。）
 
----
+![The project page of the admin screen: the number of problems by severity, and the list of problems, each marked New](docs/images/admin-en-project.png)
+
+> **secpatrol is open source.** Requests, bug reports and questions are welcome as
+> [issues](https://github.com/EarthLinkNetwork/secpatrol/issues), and fixes as [pull requests](https://github.com/EarthLinkNetwork/secpatrol/pulls). See [Contributing](#contributing).
+
+## Start here (about 5 minutes)
+
+This is all you need for the first scan. You only need Docker (Engine 28 or later).
+
+**1. Start the admin screen.** Replace `/path/to/your/repos` with the folder that holds your code:
+
+```bash
+git clone https://github.com/EarthLinkNetwork/secpatrol.git
+cd secpatrol
+SCAN_TARGET=/path/to/your/repos docker compose -f docker/compose.yaml up -d admin
+docker compose -f docker/compose.yaml logs admin    # prints a one-time setup token: SETUP-XXXX-XXXX
+```
+
+**2. Make your admin account.** Open <http://127.0.0.1:8787>, enter the setup token, your name, email and
+password, and press **Create admin and sign in**.
+
+**3. Add your project.** Press **Add project**. Enter a **Project ID** (lowercase letters, digits and hyphens, for example `my-app`), choose **A local path
+inside the scan-target directory**, and type the name of a folder under `SCAN_TARGET` (for example `my-app`).
+Press **Next**. On the next step press **Detect components**: secpatrol finds the languages in the code and
+chooses what to check for you. Press **Next** until the last step.
+
+<p>
+<img src="docs/images/admin-en-wizard-source.png" width="49%" alt="Step 1 of Add project: the project ID and the folder">
+<img src="docs/images/admin-en-wizard-scope.png" width="49%" alt="Step 3 of Add project: what to check, chosen from the code">
+</p>
+
+**4. See the result.** Keep **Run the first scan right after creating** on and press **Create project**. When
+the scan ends, the project page shows the number of problems by severity and the list of problems (the picture
+at the top). Press **Run now** later: only the problems found since the last scan are marked **New**.
+
+That is all. Everything after this — the command line, daily runs, GitHub Actions, notifications and the
+settings — is optional. The admin screen does not run scans on a schedule yet, and the `scheduler` does not run
+projects made in the admin screen. To check every day, set the repository up for the `scheduler` or GitHub Actions
+as in [Other ways to use it](#other-ways-to-use-it-optional).
+
 
 ## What it does
 
@@ -33,30 +71,28 @@ the last run**. The default configuration costs **$0**.
   sha256 checksum; the base image is pinned by digest; GitHub Actions are pinned
   by commit SHA (ADR-0002). The container runs as a **non-root** user.
 
-## Quick start (5 minutes)
+## Contributing
 
-There are two ways to start. Both are free and run on your machine.
+secpatrol is open source. If you want something added, find a bug, or something is hard to understand,
+please open an [issue](https://github.com/EarthLinkNetwork/secpatrol/issues). Pull requests that fix things are very welcome too, small ones included.
+Before you send one, run `npm ci && npm run typecheck && npx vitest run` (see
+[Development & verification](#development--verification)). Report a security hole in secpatrol itself
+privately, as written in [SECURITY.md](SECURITY.md), not in a public issue.
 
-### A. The admin UI (no command line after the first step)
+## Disclaimer
 
-You need Docker (Engine 28 or later). Clone secpatrol and start the admin service:
+secpatrol is provided **"as is", without warranty of any kind**, under the Apache License 2.0 (sections 7
+and 8 of [LICENSE](LICENSE)). The authors are not responsible for any damage or loss caused by using it,
+including problems it misses or reports wrongly. A scan with no findings does not mean your code is safe.
+Scan only the code, sites and cloud accounts that you own or have permission to test.
 
-```bash
-git clone https://github.com/EarthLinkNetwork/secpatrol.git
-cd secpatrol
-SCAN_TARGET=/path/to/your/repos docker compose -f docker/compose.yaml up -d admin
-docker compose -f docker/compose.yaml logs admin    # shows the one-time setup token SETUP-XXXX-XXXX
-```
+## Other ways to use it (optional)
 
-1. Open <http://127.0.0.1:8787>, enter the setup token and create the first admin.
-2. Press **Add project**. Pick a folder under `SCAN_TARGET` (or a public `https://` repository). The wizard
-   shows the languages it found, lets you choose what to scan, and creates the project.
-3. Leave **Run the first scan right after creating** on. When the scan ends, the project page shows the counts by severity and the list
-   of findings, each marked new or existing. Press **Run now** again later to see which findings are new.
+You do not need this section for the first scan. It covers the command line, scans with Docker without the
+admin screen, and daily runs.
 
-The screens are in English and Japanese. See [Admin UI](#admin-ui) for what this version has and does not have.
+### The command line, with the `secscan init` wizard
 
-### B. The command line, with the `secscan init` wizard
 
 **1. Install** (Node.js 22 or later):
 
@@ -436,9 +472,48 @@ the container) are recorded as skipped, not failures.
 
 ## 日本語
 
-**secpatrol** は、プロジェクトを定期的に・網羅的にセキュリティ検査し、**前回から
-新しく出た指摘だけ**を差分として通知するツールです。CLI `secscan` と Docker イメージ、
-`docker compose` として提供します。
+**secpatrol** は、自分のコードのセキュリティの問題をチェックし、前のチェックから**新しく見つかった問題だけ**を
+知らせる道具です。前からある問題は、毎回は知らせません。既定の構成なら費用はかからず、自分の機械で動きます。
+
+![管理画面のプロジェクトのページ。重大度ごとの問題の数と、「新規」の印が付いた問題の一覧](docs/images/admin-ja-project.png)
+
+> **secpatrol はオープンソースです。** ほしい機能・不具合・質問は [issue](https://github.com/EarthLinkNetwork/secpatrol/issues) で、直しは
+> [pull request](https://github.com/EarthLinkNetwork/secpatrol/pulls) で、どんどん送ってください。[参加のしかた](#参加のしかた) も見てください。
+
+### まずはここだけ（5 分ほど）
+
+最初の検査に必要なのはここだけです。要るのは Docker（Engine 28 以上）だけです。
+
+**1. 管理画面を起動する。** `/path/to/your/repos` を、自分のコードが入っているフォルダに替えて打ちます:
+
+```bash
+git clone https://github.com/EarthLinkNetwork/secpatrol.git
+cd secpatrol
+SCAN_TARGET=/path/to/your/repos docker compose -f docker/compose.yaml up -d admin
+docker compose -f docker/compose.yaml logs admin    # 一度だけ使えるセットアップトークン SETUP-XXXX-XXXX が出る
+```
+
+**2. 管理者を作る。** <http://127.0.0.1:8787> を開き、セットアップトークン・名前・メールアドレス・パスワードを入れて、
+**管理者を作成してサインイン** を押します。
+
+**3. プロジェクトを追加する。** **プロジェクトを追加** を押します。**プロジェクト ID**（英小文字・数字・ハイフン。たとえば `my-app`）を入れ、
+**検査対象ディレクトリ内のローカルのパス** を選び、`SCAN_TARGET` の中のフォルダの名前（たとえば `my-app`）を入れて
+**次へ** を押します。次の画面で **コンポーネントを検出** を押すと、コードの言語を見つけて、何を検査するかを選んでくれます。
+あとは最後の画面まで **次へ** を押します。
+
+<p>
+<img src="docs/images/admin-ja-wizard-source.png" width="49%" alt="プロジェクトを追加の手順 1。プロジェクト ID とフォルダ">
+<img src="docs/images/admin-ja-wizard-scope.png" width="49%" alt="プロジェクトを追加の手順 3。コードに合わせて選ばれた検査の範囲">
+</p>
+
+**4. 結果を見る。** **作成したらすぐに最初の検査を実行する** を入れたまま **プロジェクトを作成** を押します。検査が終わると、
+プロジェクトのページに重大度ごとの問題の数と、問題の一覧が出ます（上の画像）。あとで **今すぐ実行** を押すと、前の検査から
+新しく見つかった問題にだけ **新規** の印が付きます。
+
+これで終わりです。ここから下（命令での使い方・毎日の検査・GitHub Actions・通知・設定）は、使いたい人だけが読めば十分です。
+管理画面はまだ決まった時刻に検査しません。また、`scheduler` は管理画面で作ったプロジェクトを回しません。毎日チェックするなら、
+[ほかの使い方](#ほかの使い方任意) のとおりに、`scheduler` か GitHub Actions 用にリポジトリを設定します。
+
 
 ### できること
 
@@ -459,30 +534,26 @@ the container) are recorded as skipped, not failures.
   イメージは digest 固定、GitHub Actions は commit SHA 固定（ADR-0002）。コンテナは
   **非 root** で動作します。
 
-### 使い方（5 分で始める）
+### 参加のしかた
 
-始め方は 2 通りあります。どちらも無料で、手元の機械で動きます。
+secpatrol はオープンソースです。ほしい機能、見つけた不具合、分かりにくい所があれば、遠慮なく [issue](https://github.com/EarthLinkNetwork/secpatrol/issues) で
+知らせてください。直す pull request も大歓迎です（小さな直しでも構いません）。送る前に
+`npm ci && npm run typecheck && npx vitest run` を流してください。secpatrol そのもののセキュリティの穴は、公開の issue
+ではなく [SECURITY.md](SECURITY.md) の方法で知らせてください。
 
-#### A. 管理画面で（最初の一歩のあとは命令を打たない）
+### 免責
 
-Docker（Engine 28 以上）が要ります。secpatrol を clone して、管理画面の service を起動します:
+secpatrol は Apache License 2.0（[LICENSE](LICENSE) の第 7 条と第 8 条）のとおり、**何の保証もなく「現状のまま」**で
+提供します。使ったことで起きた損害や問題（見落としや、まちがった指摘を含む）について、作者は責任を負いません。
+指摘が 0 件でも、安全だという意味ではありません。検査してよいのは、自分の物か、検査の許可をもらったコード・サイト・
+クラウドのアカウントだけです。
 
-```bash
-git clone https://github.com/EarthLinkNetwork/secpatrol.git
-cd secpatrol
-SCAN_TARGET=/path/to/your/repos docker compose -f docker/compose.yaml up -d admin
-docker compose -f docker/compose.yaml logs admin    # 一度だけ使えるセットアップトークン SETUP-XXXX-XXXX が出る
-```
+### ほかの使い方（任意）
 
-1. <http://127.0.0.1:8787> を開き、セットアップトークンを入れて最初の管理者を作ります。
-2. **プロジェクトを追加** を押します。`SCAN_TARGET` の中のフォルダか、公開の `https://` の repository を選びます。
-   wizard が見つけた言語を見せ、何を検査するかを選ばせて、プロジェクトを作ります。
-3. **作成したらすぐに最初の検査を実行する** を入れたままにします。検査が終わると、プロジェクトのページに重大度ごとの件数と、新規か既存かの
-   印が付いた指摘の一覧が出ます。あとでもう一度 **今すぐ実行** を押すと、どの指摘が新しく出た物かが分かります。
+最初の検査には、この節は要りません。命令での使い方、管理画面を使わない Docker での検査、毎日の検査を書いています。
 
-画面は英語と日本語です。この版にある物と無い物は [管理画面](#管理画面) を見てください。
+#### 命令で使う（`secscan init` の wizard）
 
-#### B. 命令行で（`secscan init` の wizard）
 
 **1. 入れる**（Node.js 22 以上）:
 
