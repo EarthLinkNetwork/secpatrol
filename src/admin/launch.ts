@@ -286,11 +286,18 @@ export class ChildProcessLauncher implements ScanLauncher {
       const outDir = runOutDir(this.o.outRoot, p.id, rec.runId);
       mkdirSync(outDir, { recursive: true, mode: DIR_MODE });
       scratch = createScannerScratch('admin-run');
-      // G-11: the scanner allowlist plus exactly these three variables.
+      // The trivy DB (about 1.8 GB unpacked) lives outside the scratch dir: the scratch dir sits on the
+      // admin's tmpfs (2g by default), where the DB does not fit, and it is deleted after every run.
+      // The admin's own TRIVY_CACHE_DIR (compose: a volume of its own) wins; else a dir of the admin's
+      // namespace, so it never meets a CLI profile's /state/<profile>/.
+      const trivyCache = this.o.parentEnv.TRIVY_CACHE_DIR || join(adminStateDir(stateDir), 'trivy-cache');
+      mkdirSync(trivyCache, { recursive: true, mode: DIR_MODE });
+      // G-11: the scanner allowlist plus exactly these four variables. None is a credential.
       const env = buildScannerEnv(this.o.parentEnv, scratch, {
         SECSCAN_STATE_DIR: stateDir,
         SECSCAN_OUT_DIR: outDir,
         NO_COLOR: '1',
+        TRIVY_CACHE_DIR: trivyCache,
       });
       const args = [this.o.cliPath, 'run', '--config', projectFiles(stateDir, p.id).yaml, '--profile', profileName(p.id), '--exit-zero-on-findings'];
       this.writeRecord(p.id, (final = { ...rec, state: 'running' }));

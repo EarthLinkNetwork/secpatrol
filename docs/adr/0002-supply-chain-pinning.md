@@ -38,6 +38,13 @@
 - 決定 4 の pip hash 固定を実装: `docker/requirements.lock.txt` を `pip-compile --generate-hashes` で生成し、Dockerfile は `pip install --require-hashes -r requirements.lock.txt` でのみ導入する。
 - nuclei-templates は上表どおり v10.5.1 の release アーカイブを sha256 検証のうえイメージに同梱し、`ENV NUCLEI_TEMPLATES_DIR=/opt/nuclei-templates` + 常時 `-duc` で実行時取得・更新を遮断した（証跡: `docker/checksums.txt`, `tests/unit/exec.test.ts`）。
 
+## Amendment 2 (2026-12-02, 配布するイメージ)
+
+- secpatrol 自身のイメージを `.github/workflows/image.yml` が `ghcr.io/earthlinknetwork/secpatrol` に出す（linux/amd64）。tag は `main`（main の branch と一緒に動く）と `sha-<12 桁>`（1 つの commit）。
+- `docker/compose.yaml` の既定は `main`。これは決定の「digest で固定」の例外で、README の手順を短くするため（手元の build は 40 分を超えることがある）。固定したい人は `SECPATROL_IMAGE` に `sha-<12 桁>` か digest を書く。
+- イメージには build の出どころの証明（provenance の attestation）を付ける。`gh attestation verify oci://ghcr.io/earthlinknetwork/secpatrol@<digest> --repo EarthLinkNetwork/secpatrol` で、この repo の workflow が作った物か確かめられる。
+- workflow は pull request では走らず、build の cache を使わず、registry に書けるのは publish の job だけ（`tests/unit/image-workflow.test.ts`）。
+
 ## 保証すること / しないこと
 
 - 保証する: build 時点で取得物が記録済み checksum と一致すること。一致しなければ build 失敗。

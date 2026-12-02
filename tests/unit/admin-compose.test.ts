@@ -110,6 +110,28 @@ describe('compose: admin service (admin-ui-min §7)', () => {
     checkServices(staticServices());
   });
 
+  it('the trivy DB has a volume of its own on the admin only, and the image is the published one', () => {
+    const services = staticServices();
+    const admin = services.admin!;
+    expect(volumeSources(admin)).toContain('trivy-cache:/trivy-cache');
+    expect((admin.environment as Record<string, string>).TRIVY_CACHE_DIR).toBe('/trivy-cache');
+    for (const [name, svc] of Object.entries(services)) {
+      if (name === 'admin') continue;
+      expect(volumeSources(svc).some((v) => v.startsWith('trivy-cache:')), `${name} does not mount trivy-cache`).toBe(false);
+    }
+    const raw = parse(readFileSync(composePath, 'utf8'), { merge: true }) as { volumes: Record<string, unknown> };
+    expect(Object.keys(raw.volumes)).toContain('trivy-cache');
+    // x-image: the published amd64 image by default, still buildable with --build.
+    expect(admin.image).toBe('ghcr.io/earthlinknetwork/secpatrol:main');
+    expect(admin.platform).toBe('linux/amd64');
+    expect((admin.build as { dockerfile?: string }).dockerfile).toBe('docker/Dockerfile');
+    // A new named volume copies the image's dir, owner included: the admin (uid 10001, read-only
+    // root) can write /trivy-cache only if the image makes it 10001's.
+    const dockerfile = readFileSync(join(root, 'docker', 'Dockerfile'), 'utf8');
+    expect(dockerfile).toMatch(/mkdir -p [^\n]*\/trivy-cache/);
+    expect(dockerfile).toMatch(/chown -R 10001:10001 [^\n]*\/trivy-cache/);
+  });
+
   it('an admin /tmp without a size, or without the CLI config, is caught', () => {
     const s = staticServices();
     s.admin = { ...s.admin, tmpfs: ['/tmp'] };

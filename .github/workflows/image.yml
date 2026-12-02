@@ -1,0 +1,88 @@
+# Publishes the secpatrol image to ghcr.io/earthlinknetwork/secpatrol, so the README can start with
+# `docker compose pull` instead of a long local build.
+#
+# Tags: `main` (moves with the main branch) and `sha-<12 hex>` (one commit). Pin one with
+# SECPATROL_IMAGE=ghcr.io/earthlinknetwork/secpatrol:sha-<12 hex> or a digest, and check where it came from with
+# `gh attestation verify oci://ghcr.io/earthlinknetwork/secpatrol@<digest> --repo EarthLinkNetwork/secpatrol`
+# (ADR-0002 Amendment 2). linux/amd64 only: the tools in docker/Dockerfile are amd64 builds.
+#
+# Runner: the same rule as action-ci.yml (the repo variable SECPATROL_CI_RUNS_ON, else GitHub-hosted
+# ubuntu-latest, free for public repos; never point a public repo at self-hosted runners).
+# No pull_request trigger (nothing from a fork reaches the registry), no build cache (a cache could be
+# poisoned), and the token can write packages only in the publish job.
+name: image
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  # A run that started earlier must not finish later and move `main` back to an older image.
+  group: image-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ${{ fromJSON(vars.SECPATROL_CI_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    env:
+      DOCKER_METADATA_SHORT_SHA_LENGTH: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/earthlinknetwork/secpatrol
+          tags: |
+            type=raw,value=main,enable={{is_default_branch}}
+            type=sha,prefix=sha-,format=short
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/earthlinknetwork/secpatrol
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+  verify:
+    # Pulls the published digest WITHOUT logging in: fails while the package is still private, or if
+    # the image does not start.
+    needs: publish
+    runs-on: ${{ fromJSON(vars.SECPATROL_CI_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    permissions: {}
+    steps:
+      - name: Pull anonymously and run --help
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          case "$DIGEST" in sha256:*) ;; *) echo "no digest from the publish job" >&2; exit 1 ;; esac
+          docker logout ghcr.io || true
+          docker pull --platform linux/amd64 "ghcr.io/earthlinknetwork/secpatrol@${DIGEST}"
+          docker run --rm --platform linux/amd64 "ghcr.io/earthlinknetwork/secpatrol@${DIGEST}" --help

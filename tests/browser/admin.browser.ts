@@ -159,11 +159,20 @@ class Stack {
   get target(): string {
     return join(work, `target-${this.locale}`);
   }
+  /**
+   * The image this project builds, named after the project: compose's default is the published
+   * ghcr.io/earthlinknetwork/secpatrol:main, which a test build must not overwrite on a developer's
+   * machine. `down --rmi all` removes it again.
+   */
+  get image(): string {
+    return `secpatrol-e2e-${this.name}:local`;
+  }
+
   compose(args: string[], timeout = 120_000): { status: number; stdout: string; stderr: string } {
     return run('docker', ['compose', '-f', join(clone, 'docker', 'compose.yaml'), '-p', this.name, ...args], {
       cwd: clone,
       timeout,
-      env: { ...process.env, SCAN_TARGET: this.target, SECPATROL_ADMIN_PORT: String(this.port) },
+      env: { ...process.env, SCAN_TARGET: this.target, SECPATROL_ADMIN_PORT: String(this.port), SECPATROL_IMAGE: this.image },
     });
   }
   async up(): Promise<void> {
@@ -178,7 +187,7 @@ class Stack {
     const r = await runAsync(
       'docker',
       ['compose', '-f', join(clone, 'docker', 'compose.yaml'), '-p', this.name, 'up', '-d', '--build', '--wait', '--wait-timeout', '600', 'admin'],
-      { cwd: clone, env: { ...process.env, SCAN_TARGET: this.target, SECPATROL_ADMIN_PORT: String(this.port) } },
+      { cwd: clone, env: { ...process.env, SCAN_TARGET: this.target, SECPATROL_ADMIN_PORT: String(this.port), SECPATROL_IMAGE: this.image } },
       40 * 60_000,
     );
     if (r.status !== 0) throw new Error(`compose up failed (${r.status}): ${r.stderr.slice(-4000)}`);
@@ -220,7 +229,7 @@ class Stack {
     return out.join('\n');
   }
   down(): void {
-    const r = this.compose(['down', '-v', '--rmi', 'local', '--remove-orphans'], 300_000);
+    const r = this.compose(['down', '-v', '--rmi', 'all', '--remove-orphans'], 300_000);
     if (r.status !== 0) process.stderr.write(`compose down of ${this.name} failed: ${r.stderr}\n`);
     else projects.delete(this.name);
   }
@@ -241,7 +250,7 @@ function alive(pid: number): boolean {
 /** `down -v` of every compose project this test made, without a compose file (by project name). */
 function downAll(): void {
   for (const name of [...projects]) {
-    const r = run('docker', ['compose', '-p', name, 'down', '-v', '--rmi', 'local', '--remove-orphans'], { timeout: 300_000 });
+    const r = run('docker', ['compose', '-p', name, 'down', '-v', '--rmi', 'all', '--remove-orphans'], { timeout: 300_000 });
     if (r.status === 0) projects.delete(name);
     else process.stderr.write(`compose down of ${name} failed: ${r.stderr}\n`);
   }
@@ -258,7 +267,7 @@ function downLeftovers(): void {
   for (const { Name } of JSON.parse(r.stdout || '[]') as { Name: string }[]) {
     const m = new RegExp(`^${PROJECT_PREFIX}${OWNER}-(\\d+)-`).exec(Name);
     if (!m || alive(Number(m[1]))) continue;
-    const d = run('docker', ['compose', '-p', Name, 'down', '-v', '--rmi', 'local', '--remove-orphans'], { timeout: 300_000 });
+    const d = run('docker', ['compose', '-p', Name, 'down', '-v', '--rmi', 'all', '--remove-orphans'], { timeout: 300_000 });
     if (d.status !== 0) process.stderr.write(`compose down of the left-over ${Name} failed: ${d.stderr}\n`);
   }
 }

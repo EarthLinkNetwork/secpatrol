@@ -74,7 +74,7 @@ difference is listed in §2.4 with how it is resolved. D-1 (where scanners run) 
 - G-10. A run's state and reason are fixed codes only (§3.5): per-scanner reason codes of ADR-0008 from the report,
   and a run-level code from a fixed table. Scanner and CLI stdout/stderr is never stored or shown.
 - G-11. The child process that runs a scan gets only the scanner allowlist environment of `buildScannerEnv`
-  (`src/core/scanner-env.ts`) plus the three variables of §3.5; nothing else of the admin's environment passes.
+  (`src/core/scanner-env.ts`) plus the four variables of §3.5; nothing else of the admin's environment passes.
 - G-12. A lock or a run left `queued` / `running` by a stopped service is cleared at the next start, and the run is
   marked `failed` with reason `admin_restarted`.
 
@@ -230,8 +230,11 @@ The rest of the admin uses only this interface, so option A can replace option B
    `spawn('node', ['/app/dist/cli.js', 'run', '--config', '/state/admin/projects/<id>.yaml', '--profile',
    'p-<id>', '--exit-zero-on-findings'], { env, stdio: ['ignore', 'ignore', 'pipe'] })` where
    `env = buildScannerEnv(process.env, scratch, { SECSCAN_STATE_DIR: '/state', SECSCAN_OUT_DIR:
-   '/scan-out/admin/<id>/<runId>', NO_COLOR: '1' })` (`src/core/scanner-env.ts`). The child gets the allowlist
-   (`PATH`, locale, proxy and CA variables) and nothing else of the admin's environment (G-11).
+   '/scan-out/admin/<id>/<runId>', NO_COLOR: '1', TRIVY_CACHE_DIR })` (`src/core/scanner-env.ts`). The child gets the
+   allowlist (`PATH`, locale, proxy and CA variables) and nothing else of the admin's environment (G-11).
+   `TRIVY_CACHE_DIR` is the admin's own value (compose: `/trivy-cache`, a volume of the admin only) or else
+   `/state/admin/trivy-cache`; the dir is created and kept after the run, so trivy's DB (about 1.8 GB) never lands on
+   the 2g `/tmp` tmpfs and is not downloaded again by the next run.
 4. stderr is read in memory only to pick a reason from the fixed table (for example a line from the clone step →
    `clone_failed`) and is then discarded; no line of it is written to disk, the audit record or the API (G-10).
    Exit code `0` or `1` = `done` / `ok`; `2` = `failed` (`src/cli.ts:37-39`) with the reason from the table, or
@@ -458,7 +461,7 @@ networks:
 - Results: severity and new/existing counts from a fixture store; the Japanese `problems` text never reaches the
   API; two projects with the same finding id stay apart.
 - Launcher (with a stub CLI): the lock prevents a second run; exit codes 0/1/2 map to done/done/failed; the child
-  env is exactly the allowlist of `buildScannerEnv` plus the three variables (a variable set in the admin's env,
+  env is exactly the allowlist of `buildScannerEnv` plus the four variables (a variable set in the admin's env,
   such as `SECPATROL_TEST_SECRET`, is absent); `SECSCAN_OUT_DIR` is `/scan-out/admin/<id>/<runId>`; two projects
   started at the same time each write only their own out dir and `/state/p-<id>/`; no stderr text appears in any
   file under `/state/admin/` or in the API; a path source moved outside the root after creation fails with

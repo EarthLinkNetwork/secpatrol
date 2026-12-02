@@ -429,6 +429,7 @@ describe('ADR-0002: every third-party `uses:` is pinned to a full commit SHA', (
     '.github/actions/build/action.yml',
     '.github/actions/scan/action.yml',
     '.github/workflows/action-ci.yml',
+    '.github/workflows/image.yml',
   ])('%s', (relPath) => {
     const uses = collectUses(relPath);
     expect(uses.length).toBeGreaterThan(0);

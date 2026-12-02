@@ -144,14 +144,15 @@ describe('ChildProcessLauncher', () => {
     expect(existsSync(join(stateDir, 'p-proj-a', 'reports', 'report.json'))).toBe(true);
   });
 
-  it('the child env is exactly the buildScannerEnv allowlist plus the three variables', async () => {
+  it('the child env is exactly the buildScannerEnv allowlist plus the four variables', async () => {
     await makeProject('proj-a', pathSource('a'));
     const l = launcher(stubCli({ exit: 0 }));
     const r = (await l.start('proj-a')) as { runId: string };
     await l.settled('proj-a');
     const out = join(outRoot, 'admin', 'proj-a', r.runId);
     const env = JSON.parse(readFileSync(join(out, 'env.json'), 'utf8')) as Record<string, string>;
-    const expected = buildScannerEnv(PARENT_ENV, { home: '/h', tmp: '/t' }, { SECSCAN_STATE_DIR: stateDir, SECSCAN_OUT_DIR: out, NO_COLOR: '1' });
+    const trivyCache = join(adminStateDir(stateDir), 'trivy-cache');
+    const expected = buildScannerEnv(PARENT_ENV, { home: '/h', tmp: '/t' }, { SECSCAN_STATE_DIR: stateDir, SECSCAN_OUT_DIR: out, NO_COLOR: '1', TRIVY_CACHE_DIR: trivyCache });
     // Platform-added variables of the child itself (none on Linux) are ignored by name prefix.
     const keys = Object.keys(env).filter((k) => !k.startsWith('__CF'));
     expect(keys.sort()).toEqual(Object.keys(expected).sort());
@@ -161,8 +162,24 @@ describe('ChildProcessLauncher', () => {
     expect(env.SECSCAN_OUT_DIR).toBe(out);
     expect(env.NO_COLOR).toBe('1');
     expect(env.HTTPS_PROXY).toBe('http://proxy.example:3128');
+    // The trivy DB lives outside the scratch dir (SDD image-and-trivy-cache A.1): a 1.8 GB DB does
+    // not fit the admin's 2g tmpfs, and it survives the run so the next run does not download it again.
+    expect(env.TRIVY_CACHE_DIR).toBe(trivyCache);
+    expect(statSync(trivyCache).isDirectory()).toBe(true);
     // The scratch home of the run is gone afterwards.
     expect(existsSync(env.HOME!)).toBe(false);
+  });
+
+  it("the admin's own TRIVY_CACHE_DIR wins over the default under the state dir", async () => {
+    await makeProject('proj-a', pathSource('a'));
+    const own = join(base, 'trivy-cache-volume');
+    const l = launcher(stubCli({ exit: 0 }), { parentEnv: { ...PARENT_ENV, TRIVY_CACHE_DIR: own } });
+    const r = (await l.start('proj-a')) as { runId: string };
+    await l.settled('proj-a');
+    const env = JSON.parse(readFileSync(join(outRoot, 'admin', 'proj-a', r.runId, 'env.json'), 'utf8')) as Record<string, string>;
+    expect(env.TRIVY_CACHE_DIR).toBe(own);
+    expect(statSync(own).isDirectory()).toBe(true);
+    expect(existsSync(join(adminStateDir(stateDir), 'trivy-cache'))).toBe(false);
   });
 
   it('the lock stops a second run of the same project until the first ends', async () => {

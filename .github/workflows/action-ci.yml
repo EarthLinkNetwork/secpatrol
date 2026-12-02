@@ -180,7 +180,8 @@ jobs:
           set -uo pipefail
           # Only this run's projects: another job on a shared self-hosted engine keeps its own.
           for p in $(docker compose ls --all --format json | jq -r --arg pre "$OWNER_PREFIX" '.[].Name | select(startswith($pre))'); do
-            docker compose -p "$p" down -v --rmi local --remove-orphans || true
+            # --rmi all: the test names its image secpatrol-e2e-<project>:local (a custom tag, which --rmi local keeps).
+            docker compose -p "$p" down -v --rmi all --remove-orphans || true
           done
 
   build:

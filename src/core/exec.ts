@@ -598,7 +598,7 @@ export const SCANNER_CMDS: Partial<Record<ScannerId, ScannerCmd>> = {
     argv: (p, _profile, _env, _cwd, scratch) => {
       const own = trivyOwnConfig(scratch);
       return [
-        'trivy', 'fs', '--quiet', '--format', 'json',
+        'trivy', 'fs', '--quiet', '--format', 'json', '--cache-backend', 'memory',
         '--config', join(own, TRIVY_OWN_CONFIG),
         '--ignorefile', join(own, TRIVY_OWN_IGNORE),
         '--secret-config', join(own, TRIVY_OWN_SECRET_CONFIG),
@@ -614,7 +614,7 @@ export const SCANNER_CMDS: Partial<Record<ScannerId, ScannerCmd>> = {
     argv: (p, _profile, _env, _cwd, scratch) => {
       const own = trivyOwnConfig(scratch);
       return [
-        'trivy', 'config', '--quiet', '--format', 'json',
+        'trivy', 'config', '--quiet', '--format', 'json', '--cache-backend', 'memory',
         '--config', join(own, TRIVY_OWN_CONFIG),
         '--ignorefile', join(own, TRIVY_OWN_IGNORE),
         p,

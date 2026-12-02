@@ -241,6 +241,9 @@ describe('ADR-0010 part 1: every scanner child gets an allowlisted env and no re
           expect(v).toContain('secscan-scanner-trivy_');
           expect(v.startsWith(t.repo)).toBe(false);
         }
+        // The scan cache stays in memory (trivy's default since 0.74, made explicit) so only the DB and
+        // the checks bundle are kept in the shared TRIVY_CACHE_DIR.
+        expect(argv[argv.indexOf('--cache-backend') + 1]).toBe('memory');
         expect(argv).not.toContain('--config-check');
         expect(argv).not.toContain('--ignore-policy');
         // the operator's cache stays shared across runs (HOME moved, cache did not)

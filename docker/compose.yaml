@@ -13,8 +13,13 @@
 # DAST services sit on an internal (egress-restricted) network per ADR-0003.
 
 x-image: &secscan-image
-  # Built from docker/Dockerfile at the repo root. For production use, build the
-  # image yourself and replace this with a digest-pinned reference to it.
+  # The image published from this repository (.github/workflows/image.yml): `docker compose pull`
+  # fetches it, so no local build is needed. `main` moves with the main branch; to pin one, set
+  # SECPATROL_IMAGE=ghcr.io/earthlinknetwork/secpatrol:sha-<12 hex> or a digest (ADR-0002
+  # Amendment 2). The image is linux/amd64 only (the bundled tools are amd64), so Apple silicon
+  # runs it under emulation. To build it yourself instead, add --build (slow under emulation).
+  image: ${SECPATROL_IMAGE:-ghcr.io/earthlinknetwork/secpatrol:main}
+  platform: linux/amd64
   build:
     context: ..
     dockerfile: docker/Dockerfile
@@ -109,12 +114,16 @@ services:
       SECSCAN_OUT_DIR: /scan-out
       SECPATROL_ADMIN_LISTEN_PORT: "8787"
       SECPATROL_ADMIN_SECURE_COOKIE: ${SECPATROL_ADMIN_SECURE_COOKIE:-0}
+      # trivy's vulnerability DB (about 1.8 GB unpacked) is kept here, not on the /tmp tmpfs below,
+      # and reused by the next run.
+      TRIVY_CACHE_DIR: /trivy-cache
     ports:
       - "127.0.0.1:${SECPATROL_ADMIN_PORT:-8787}:8787"
     volumes:
       - ${SCAN_TARGET:-..}:/scan/target:ro
       - secscan-state:/state
       - secscan-out:/scan-out
+      - trivy-cache:/trivy-cache   # the admin only: no other service shares the trivy DB
       # Read only to warn at start about CLI profiles named "p-..." (reserved for UI projects, §3.3).
       - ${SECSCAN_CONFIG_FILE:-./secscan.yaml}:/app/secscan.yaml:ro
     tmpfs:
@@ -212,6 +221,7 @@ services:
 volumes:
   secscan-state:
   secscan-out:
+  trivy-cache:
 
 networks:
   secscan-net:

@@ -95,8 +95,8 @@ RUN ln -s /app/dist/cli.js /usr/local/bin/secscan && chmod 0755 /app/dist/cli.js
 # Non-root user (uid/gid 10001). State dir is writable; scan targets are mounted :ro.
 RUN groupadd -g 10001 secscan \
  && useradd -u 10001 -g 10001 -m -s /usr/sbin/nologin secscan \
- && mkdir -p /state /scan-out \
- && chown -R 10001:10001 /state /scan-out
+ && mkdir -p /state /scan-out /trivy-cache \
+ && chown -R 10001:10001 /state /scan-out /trivy-cache
 USER 10001:10001
 
 ENV SECSCAN_STATE_DIR=/state
