@@ -14,16 +14,22 @@ secpatrol は、自分のコードのセキュリティの問題をチェック�
 
 ## Start here (about 5 minutes)
 
-This is all you need for the first scan. You only need Docker (Engine 28 or later).
+This is all you need for the first scan. You only need Docker (Engine 28 or later) and about 5 GB of
+free disk (the image is about 1.4 GB; the vulnerability database the first scan downloads takes 2–3 GB,
+more for repositories with Java archives).
 
 **1. Start the admin screen.** Replace `/path/to/your/repos` with the folder that holds your code:
 
 ```bash
 git clone https://github.com/EarthLinkNetwork/secpatrol.git
 cd secpatrol
+docker compose -f docker/compose.yaml pull admin    # the ready-made image from ghcr.io, no local build
 SCAN_TARGET=/path/to/your/repos docker compose -f docker/compose.yaml up -d admin
 docker compose -f docker/compose.yaml logs admin    # prints a one-time setup token: SETUP-XXXX-XXXX
 ```
+
+The image is `ghcr.io/earthlinknetwork/secpatrol:main` (linux/amd64; on Apple silicon Docker runs it
+through emulation). To update later, run the same `pull` and `up -d admin` again.
 
 **2. Make your admin account.** Open <http://127.0.0.1:8787>, enter the setup token, your name, email and
 password, and press **Create admin and sign in**.
@@ -134,6 +140,11 @@ docker compose -f docker/compose.yaml run --rm dashboard                        
 # the results live in the Docker volume `secscan-out`; copy the page out to open it:
 docker compose -f docker/compose.yaml run --rm --entrypoint cat dashboard /scan-out/dashboard.html > dashboard.html
 ```
+
+The image comes ready-made from `ghcr.io/earthlinknetwork/secpatrol:main` (`docker compose -f docker/compose.yaml pull`
+fetches or updates it). To build it yourself from this clone instead, add `--build` to `up` or `run`; that takes
+much longer (over 40 minutes on a busy Mac, slower still on Apple silicon). To pin one version, set
+`SECPATROL_IMAGE=ghcr.io/earthlinknetwork/secpatrol:sha-<12 hex>` or a digest.
 
 In Docker, issues go to the placeholder repository in `docker/secscan.yaml` only when
 `SECPATROL_ISSUE_TOKEN` is set; without it they are skipped. Edit that file before you set the token.
@@ -484,16 +495,21 @@ the container) are recorded as skipped, not failures.
 
 ### まずはここだけ（5 分ほど）
 
-最初の検査に必要なのはここだけです。要るのは Docker（Engine 28 以上）だけです。
+最初の検査に必要なのはここだけです。要るのは Docker（Engine 28 以上）と、5 GB ほどの空き容量です
+（イメージが約 1.4 GB、最初の検査で取ってくる脆弱性の一覧が 2〜3 GB。Java の jar を含む repo ではさらに増えます）。
 
 **1. 管理画面を起動する。** `/path/to/your/repos` を、自分のコードが入っているフォルダに替えて打ちます:
 
 ```bash
 git clone https://github.com/EarthLinkNetwork/secpatrol.git
 cd secpatrol
+docker compose -f docker/compose.yaml pull admin    # ghcr.io の出来上がったイメージを取る（手元で作らない）
 SCAN_TARGET=/path/to/your/repos docker compose -f docker/compose.yaml up -d admin
 docker compose -f docker/compose.yaml logs admin    # 一度だけ使えるセットアップトークン SETUP-XXXX-XXXX が出る
 ```
+
+イメージは `ghcr.io/earthlinknetwork/secpatrol:main` です（linux/amd64。Apple silicon の Mac では Docker が
+x86 のまねで動かします）。新しい版にするときは、同じ `pull` と `up -d admin` をもう一度打ちます。
 
 **2. 管理者を作る。** <http://127.0.0.1:8787> を開き、セットアップトークン・名前・メールアドレス・パスワードを入れて、
 **管理者を作成してサインイン** を押します。
@@ -592,6 +608,10 @@ docker compose -f docker/compose.yaml run --rm dashboard                        
 # 結果は Docker の volume `secscan-out` の中にあるので、ページを取り出して開く:
 docker compose -f docker/compose.yaml run --rm --entrypoint cat dashboard /scan-out/dashboard.html > dashboard.html
 ```
+
+image は `ghcr.io/earthlinknetwork/secpatrol:main` の出来上がった物を使います（`docker compose -f docker/compose.yaml pull` で取る・新しくする）。
+この clone から自分で作りたいときは、`up` や `run` に `--build` を付けます。ただし時間がかかります（重い Mac で 40 分以上。Apple silicon ではさらに遅い）。
+版を 1 つに固定したいときは、`SECPATROL_IMAGE=ghcr.io/earthlinknetwork/secpatrol:sha-<12 桁>` か digest を指定します。
 
 Docker では、`SECPATROL_ISSUE_TOKEN` がある時だけ、`docker/secscan.yaml` の仮の repo に issue を送ります（無ければ送らない）。token を入れる前にその file を直します。
 
