@@ -79,11 +79,13 @@ Before you send one, run `npm ci && npm run typecheck && npx vitest run` (see
 [Development & verification](#development--verification)). Report a security hole in secpatrol itself
 privately, as written in [SECURITY.md](SECURITY.md), not in a public issue.
 
-## Disclaimer
+## Support and disclaimer
 
-secpatrol is provided **"as is", without warranty of any kind**, under the Apache License 2.0 (sections 7
-and 8 of [LICENSE](LICENSE)). The authors are not responsible for any damage or loss caused by using it,
-including problems it misses or reports wrongly. A scan with no findings does not mean your code is safe.
+If you get stuck with the settings or would like paid support, please [contact us](https://www.eln.ne.jp/en/contact).
+When a scan finds problems that need fixing, we also take on the work of fixing the code.
+
+secpatrol is provided under the Apache License 2.0 ([LICENSE](LICENSE)). EarthLink, the author, is not
+responsible for problems caused by using secpatrol.
 Scan only the code, sites and cloud accounts that you own or have permission to test.
 
 ## Other ways to use it (optional)
@@ -541,12 +543,14 @@ secpatrol はオープンソースです。ほしい機能、見つけた不具�
 `npm ci && npm run typecheck && npx vitest run` を流してください。secpatrol そのもののセキュリティの穴は、公開の issue
 ではなく [SECURITY.md](SECURITY.md) の方法で知らせてください。
 
-### 免責
+### サポートと免責
 
-secpatrol は Apache License 2.0（[LICENSE](LICENSE) の第 7 条と第 8 条）のとおり、**何の保証もなく「現状のまま」**で
-提供します。使ったことで起きた損害や問題（見落としや、まちがった指摘を含む）について、作者は責任を負いません。
-指摘が 0 件でも、安全だという意味ではありません。検査してよいのは、自分の物か、検査の許可をもらったコード・サイト・
-クラウドのアカウントだけです。
+設定が分からない時や、有償のサポートを受けたい時は、[お問い合わせのフォーム](https://www.eln.ne.jp/contact)からご連絡ください。
+チェックで見つかった問題を直す必要がある時は、プログラムの修正のご依頼も受け付けています。
+
+secpatrol は Apache License 2.0（[LICENSE](LICENSE)）で提供しています。secpatrol を使ったことで起きた問題について、
+作者の EarthLink は責任を負いません。
+検査してよいのは、自分の物か、検査の許可をもらったコード・サイト・クラウドのアカウントだけです。
 
 ### ほかの使い方（任意）
 
