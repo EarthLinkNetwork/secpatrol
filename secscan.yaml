@@ -391,6 +391,14 @@ profiles:
           reason: intentionally vulnerable targets used by the end-to-end tests
         - glob: tests/fixtures/*
           reason: fake secrets and sample tool output used as test data
+        # With these, more than half of this repository's findings sit in excluded places, so the
+        # "over half" notice stays on here by design; the new counts per place still show new ones.
+        - glob: tests/unit/*
+          reason: unit tests that feed fake secrets to the scanners
+        - glob: tests/helpers/*
+          reason: test helpers that build fake secrets
+        - glob: docs/mocks/*
+          reason: static UI mock whose sample data looks like keys
 
     scanners:
       # Same $0 static/dependency set as `default` — provisioned by the scan
