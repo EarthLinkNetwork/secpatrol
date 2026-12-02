@@ -324,8 +324,8 @@ never executes repository content.
 | First-run setup `screenSetup()` :718-762 | `#/setup` | all fields and checks, steps naming `docker compose logs admin`, `setup.alreadyDone` | `setup.mockHint`, `setup.mockReset`, `setup.showFresh` |
 | Login `screenLogin()` :668-716 | `#/login` | all fields, rate-limit note, link to setup | `auth.mockHint` |
 | Projects `screenProjects()` :1051-1088 | `#/projects` (landing page after login) | columns Project, Components, Open findings, Last run; `projects.add` | Cloud accounts, Test environments, drafts, templates, easy-wizard button |
-| Wizard `screenWizard()` :1142-1168, `WIZ_STEPS` :170 | `#/projects/new` | stepper, `.wiz-nav`; steps source (`wizSource` :1169), components (`wizComponents` :1195), scope (from `easyPlan` :1416, shown at :1590-1603), review (`wizReview` :1322), create (`wizCreate` :1345) with `wiz.runNow` | steps clouds, envs, schedule; git credential; templates; provider hints; save-and-exit; YAML preview is optional |
-| Project `screenProject()` :1681-1726 | `#/projects/:id` | header with `sched.runNow` and the state of the latest run (fixed codes of §3.5), severity tiles (from `screenOverview` :793-824, counted for this project only), findings list of the project with rows as in `screenFindings()` :2549-2621 (severity, title, location, new/existing mark) | tabs, save/discard, setup status, trend, danger zone, recent runs table, status tabs, filters, chips, bulk and row actions |
+| Wizard `screenWizard()` :1142-1168, `WIZ_STEPS` :170 | `#/projects/new` | stepper, `.wiz-nav`; steps source (`wizSource` :1169), components (`wizComponents` :1195), scope (from `easyPlan` :1416, shown at :1590-1603) with the places kept out of the open count (ADR-0011), review (`wizReview` :1322), create (`wizCreate` :1345) with `wiz.runNow` | steps clouds, envs, schedule; git credential; templates; provider hints; save-and-exit; YAML preview is optional |
+| Project `screenProject()` :1681-1726 | `#/projects/:id` | header with `sched.runNow` and the state of the latest run (fixed codes of §3.5), severity tiles (from `screenOverview` :793-824, counted for this project only), findings list of the project with rows as in `screenFindings()` :2549-2621 (severity, title, location, new/existing mark); the card of the places kept out of the open count with its own add and save (ADR-0011 decision 6) | tabs, the page-head save/discard of the whole project, setup status, trend, danger zone, recent runs table, status tabs, filters, chips, bulk and row actions |
 | Runs, Findings, Finding (`runsTable()` :2450, `screenRun()` :2476, `screenFindings()`, `screenFinding()` :2728) | none | — | whole screens (next version) |
 
 Wizard steps in this version:
@@ -335,8 +335,9 @@ Wizard steps in this version:
 2. **Languages** — `wiz.detect` calls `POST /api/detect`; the user confirms or edits components (name, path,
    languages); errors `wiz.errNoComponents`, `wiz.errCompPath`, `wiz.errCompLang`, `wiz.errCompDup`.
 3. **Scope** — `ul.plan-list` with `easy.plan.codeBugs`, `easy.plan.leaks`, `easy.plan.parts`,
-   `easy.plan.infraCode`; defaults from `recommendScanners`; `easy.confirm.nothing` when none is selected.
-4. **Review** — `kv` of id, source, components, scope; "not covered in this version" notes for cloud, DAST and
+   `easy.plan.infraCode`; defaults from `recommendScanners`; `easy.confirm.nothing` when none is selected. Below
+   the plan, the places kept out of the open count (ADR-0011): rows of glob and reason, `admin.excl.add`.
+4. **Review** — `kv` of id, source, components, scope, places kept out (`—` when none, ADR-0011); "not covered in this version" notes for cloud, DAST and
    schedule; `wiz.runNow` toggle.
 5. **Create** — `POST /api/projects`, then go to `#/projects/:id`, show `wiz.created`, and start the scan if
    chosen.

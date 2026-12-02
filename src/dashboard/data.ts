@@ -4,6 +4,8 @@
 import { SCANNER_IDS } from '../config/schema.js';
 import { classifyReason, type ReasonCategory } from '../core/history.js';
 import { NO_ADAPTER_REASON, SCANNER_FINDING_NAMES } from '../core/pipeline.js';
+import { isOpenHole } from '../core/diff.js';
+import type { ExcludedPathRow, ExcludedPathsSummary } from '../core/exclude.js';
 import type { Finding } from '../core/finding.js';
 import { STANDING_NOTES, sortForReport, type CarriedForwardGroup, type ReportInput } from '../report/model.js';
 import type { LoadedProfile } from './load.js';
@@ -87,7 +89,11 @@ export interface ProfileView {
   sameRun: boolean | null;
   stale: boolean;
   headline: Record<string, string | number | null> | null;
-  counts: { new: number; continuing: number; ignored: number; resolved: number } | null;
+  /** `excluded` is 0 for a report written before exclude_paths (ADR-0011). */
+  counts: { new: number; continuing: number; ignored: number; resolved: number; excluded: number } | null;
+  /** ADR-0011: per-glob rows. null = the report has no such field (older version). */
+  excludedPaths: ExcludedPathRow[] | null;
+  excludedPathsSummary: ExcludedPathsSummary | null;
   trend: TrendDay[];
   cells: Record<string, Cell>;
   uninspected: { scanner: string; scope: string; kind: string | null; actions: string[]; operations: string[]; code: string | null; sample: string | null; errors: number | null }[];
@@ -143,6 +149,8 @@ export interface AcceptanceRow {
   expires: string | null;
   active: boolean;
   hits: number;
+  /** ADR-0011: baseline entries this rule would hit that an exclude_paths glob took first (not in `hits`). */
+  hitsExcluded: number;
   /** Whole days until expiry (negative = expired); null = no expiry. */
   daysLeft: number | null;
   mark: 'expired' | 'within7' | 'within14' | 'none' | 'ok';
@@ -273,6 +281,8 @@ export function reconcile(report: ReportInput, headline: Record<string, unknown>
   if (!Array.isArray(report.carriedForward) || headline === null) return null;
   const list = { holes: 0, ignored: 0, tasked: 0, stalled: 0 };
   for (const f of report.findings) {
+    // An excluded finding (ADR-0011) is neither a hole nor an accepted one: it is in none of the four rows.
+    if (f.diffState === 'excluded') continue;
     if (f.diffState === 'ignored') {
       list.ignored += 1;
       continue;
@@ -380,6 +390,7 @@ function acceptanceRows(profile: string, report: ReportInput, now: Date, m: Mask
       expires: r.expires,
       active: r.active,
       hits: r.active ? r.hits : 0,
+      hitsExcluded: r.active ? (r.hitsExcluded ?? 0) : 0,
       daysLeft,
       mark,
     };
@@ -406,7 +417,7 @@ function pickHeadline(h: NonNullable<NonNullable<LoadedProfile['index']>['headli
 }
 
 // executedChecks is left out: it is absent whenever no scanner that ran returns a count.
-const OPTIONAL_FIELDS = ['scannersDisabled', 'acceptance', 'carriedForward'] as const;
+const OPTIONAL_FIELDS = ['scannersDisabled', 'acceptance', 'carriedForward', 'excludedPaths'] as const;
 
 /**
  * §1: one profile whose files parse but whose inner shape is broken (`findings: [null]`, a
@@ -453,7 +464,20 @@ function buildUnchecked(loaded: readonly LoadedProfile[], opts: BuildOptions): D
       sameRun,
       stale: isStale(recordAt ?? reportAt, now),
       headline,
-      counts: report ? { new: report.counts.new, continuing: report.counts.continuing, ignored: report.counts.ignored, resolved: report.counts.resolved } : null,
+      counts: report
+        ? { new: report.counts.new, continuing: report.counts.continuing, ignored: report.counts.ignored, resolved: report.counts.resolved, excluded: report.counts.excluded ?? 0 }
+        : null,
+      excludedPaths: report && Array.isArray(report.excludedPaths)
+        ? report.excludedPaths.map((r) => ({
+            glob: m.enabled ? m.id(r.glob) : r.glob,
+            reason: m.enabled ? m.id(r.reason) : r.reason,
+            total: r.total,
+            newCount: r.newCount,
+            bySeverity: { ...r.bySeverity },
+            byScanner: { ...r.byScanner },
+          }))
+        : null,
+      excludedPathsSummary: report?.excludedPathsSummary ? { ...report.excludedPathsSummary } : null,
       trend: lp.index ? buildTrend(lp.index.runs) : [],
       cells,
       uninspected: (report?.uninspectedScopes ?? []).map((u) => ({
@@ -469,7 +493,7 @@ function buildUnchecked(loaded: readonly LoadedProfile[], opts: BuildOptions): D
       excluded: (report?.excludedByDesign ?? []).map((e) => ({ scanner: e.scanner, kind: e.kind, name: e.name, reason: e.reason, scopes: [...(e.scopes ?? [])] })),
       crossCheckNotes: [...(report?.crossCheckNotes ?? [])],
       carried: report && Array.isArray(report.carriedForward)
-        ? report.carriedForward.map((g) => ({ scanner: g.scanner, ...(g.scope !== undefined ? { scope: g.scope } : {}), severity: g.severity, holes: g.holes, ignored: g.ignored, tasked: g.tasked, stalled: g.stalled }))
+        ? report.carriedForward.map((g) => ({ scanner: g.scanner, ...(g.scope !== undefined ? { scope: g.scope } : {}), severity: g.severity, holes: g.holes, ignored: g.ignored, tasked: g.tasked, stalled: g.stalled, ...(g.excluded !== undefined ? { excluded: g.excluded } : {}) }))
         : null,
       reconcile: report && sameRun === true ? reconcile(report, headline) : null,
       missingFields: report ? OPTIONAL_FIELDS.filter((k) => report[k] === undefined) : [],
@@ -499,7 +523,7 @@ function buildUnchecked(loaded: readonly LoadedProfile[], opts: BuildOptions): D
       const ck = `${state}|${f.severity}`;
       const cell = g.cells[ck] ?? [0, 0, 0];
       cell[0] += 1;
-      if (state !== 'ignored' && f.remediation) {
+      if (isOpenHole(state) && f.remediation) {
         cell[1] += 1;
         if (f.remediation.stalled) cell[2] += 1;
       }

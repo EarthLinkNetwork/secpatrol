@@ -6,6 +6,7 @@ import type { Profile } from '../config/schema.js';
 import type { Finding } from './finding.js';
 import { dedup } from './dedup.js';
 import { diffFindings, type DiffResult } from './diff.js';
+import { buildExcludeIndex, buildExcludedPaths, type ExcludeIndex } from './exclude.js';
 import type { IgnorePredicate } from './ignore.js';
 import { assertAllowedTarget } from './allowlist.js';
 import {
@@ -133,6 +134,8 @@ export interface RunScanOptions {
 }
 
 export interface RunScanResult {
+  /** The exclude_paths index this run diffed with; finalizeRun classifies the baseline with the same one. */
+  excludes: ExcludeIndex;
   diff: DiffResult;
   reportInput: ReportInput;
   nextState: ScanState;
@@ -315,7 +318,9 @@ export async function runScan(opts: RunScanOptions): Promise<RunScanResult> {
   // Diff against the FULL prior state so a carried-forward entry re-detected
   // this run still matches as "continuing"; the predicate only suppresses RESOLUTION of entries
   // we deliberately carried forward. resolution-suppression ≠ matching-exclusion.
-  const diff = diffFindings(deduped, prev, ignores, now, (fp) => !(fp in carriedForward));
+  // exclude_paths (ADR-0011): the operator's own config only, never a file of the scanned repo.
+  const excludeIndex = buildExcludeIndex(profile.target.exclude_paths ?? []);
+  const diff = diffFindings(deduped, prev, ignores, now, (fp) => !(fp in carriedForward), excludeIndex.isExcluded);
   const mergedMeta = { ...(prev.scannerMeta ?? {}), ...newScannerMeta };
   const nextState = stateFromFindings(
     profileName,
@@ -325,6 +330,7 @@ export async function runScan(opts: RunScanOptions): Promise<RunScanResult> {
     carriedForward,
     Object.keys(mergedMeta).length > 0 ? mergedMeta : undefined,
     globKeysOf,
+    excludeIndex.keysOf,
   );
 
   const crossCheckNotes = auditCrossCheckNotes(deduped, scannersRun);
@@ -354,6 +360,17 @@ export async function runScan(opts: RunScanOptions): Promise<RunScanResult> {
     (a, b) => a.scanner.localeCompare(b.scanner) || a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name),
   );
 
+  const excludedPaths = buildExcludedPaths({
+    index: excludeIndex,
+    findings: diff.findings,
+    prevFingerprints: new Set(Object.keys(prev.findings)),
+    prevExcludedFingerprints: new Set(
+      Object.entries(prev.findings)
+        .filter(([, e]) => (e.excludeKeys ?? []).length > 0)
+        .map(([fp]) => fp),
+    ),
+  });
+
   const reportInput: ReportInput = {
     profile: profileName,
     generatedAt: now.toISOString(),
@@ -365,13 +382,15 @@ export async function runScan(opts: RunScanOptions): Promise<RunScanResult> {
     scannersFailed,
     uninspectedScopes,
     excludedByDesign,
+    excludedPaths: excludedPaths.rows,
+    excludedPathsSummary: excludedPaths.summary,
     ...(crossCheckNotes.length > 0 ? { crossCheckNotes } : {}),
     ...(scannerNotes.length > 0 ? { scannerNotes } : {}),
     scannersDisabled: (Object.keys(profile.scanners) as ScannerId[]).filter((id) => !profile.scanners[id].enabled),
     ...(Object.keys(executedChecks).length > 0 ? { executedChecks } : {}),
   };
 
-  return { diff, reportInput, nextState, scannersRun, scannersSkipped, scannersFailed };
+  return { excludes: excludeIndex, diff, reportInput, nextState, scannersRun, scannersSkipped, scannersFailed };
 }
 
 /** CLI exit code: 0 = clean, 1 = new findings, 2 = error (raised separately). */

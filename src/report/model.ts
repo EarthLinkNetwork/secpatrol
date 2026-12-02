@@ -1,6 +1,7 @@
 // Shared report input (SDD §7). Reports are a pure function of this model.
 import type { Finding } from '../core/finding.js';
-import type { DiffState, ResolvedFinding } from '../core/diff.js';
+import type { DiffCounts, ResolvedFinding } from '../core/diff.js';
+import type { ExcludedPathRow, ExcludedPathsSummary } from '../core/exclude.js';
 
 export interface SkippedScanner {
   scanner: string;
@@ -71,7 +72,7 @@ export interface ReportInput {
   /** Current findings, annotated with diffState, sorted most-urgent first. */
   findings: Finding[];
   resolved: ResolvedFinding[];
-  counts: Record<DiffState, number>;
+  counts: DiffCounts;
   scannersRun: string[];
   scannersSkipped: SkippedScanner[];
   /** Scanners that executed but errored this run; their prior baseline was carried forward. */
@@ -105,6 +106,14 @@ export interface ReportInput {
    * function as the headline counts (classifyEntries), so list + carriedForward = headline.
    */
   carriedForward?: CarriedForwardGroup[];
+  /**
+   * ADR-0011: one row per `target.exclude_paths` glob (0-finding globs included), with the counts of
+   * findings this run kept out of the open count. Absent in reports written before it (the dashboard
+   * says "not in this version"); a new report always has it, empty when no glob is configured.
+   */
+  excludedPaths?: ExcludedPathRow[];
+  /** ADR-0011: excluded share of the repo scanners' findings (50% note) and the lifted-exclusion count. */
+  excludedPathsSummary?: ExcludedPathsSummary;
 }
 
 /** An acceptance rule as stored in report.json (ADR-0008 §4). */
@@ -122,6 +131,11 @@ export interface AcceptanceRule {
   active: boolean;
   /** Baseline entries (carried-forward ones included) accepted with this rule among their hits. */
   hits: number;
+  /**
+   * ADR-0011: baseline entries this rule would have accepted but that an exclude_paths glob took first
+   * (excluded > ignored), so they are not in `hits`. Optional: older reports lack it.
+   */
+  hitsExcluded?: number;
 }
 
 /** Carried-forward baseline entries grouped by scanner × scope × severity (ADR-0008 §4). */
@@ -133,6 +147,8 @@ export interface CarriedForwardGroup {
   ignored: number;
   tasked: number;
   stalled: number;
+  /** ADR-0011: carried entries kept out by exclude_paths. Optional: older reports lack it. */
+  excluded?: number;
 }
 
 /** Standing report notes (SDD §7) — always shown, regardless of result. */

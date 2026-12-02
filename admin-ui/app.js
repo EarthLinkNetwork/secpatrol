@@ -318,7 +318,23 @@
 
   function newWizard() {
     return { step: 0, maxStep: 0, id: '', description: '', srcType: 'path', repo: '', localPath: '.', components: [], detected: false,
-      detectionId: null, truncated: false, scope: [], scopeSet: false, runNow: true, err: null, busy: false };
+      detectionId: null, truncated: false, scope: [], scopeSet: false, excludePaths: [], runNow: true, err: null, busy: false };
+  }
+  // ADR-0011: the same rules as the server (src/config/schema.ts excludeGlobProblem / excludeReasonProblem).
+  function exclGlobOk(g) {
+    if (typeof g !== 'string' || g === '' || g.length > 200) return false;
+    if (/[\0\r\n\\]/.test(g)) return false;
+    if (g.charAt(0) === '/' || g.indexOf('./') === 0) return false;
+    if (g.split('/').indexOf('..') >= 0) return false;
+    var i = g.indexOf('/');
+    return i > 0 && g.slice(0, i).indexOf('*') < 0;
+  }
+  function exclReasonOk(r) { return typeof r === 'string' && r.trim() !== '' && r.length <= 200 && !/[\0\r\n]/.test(r); }
+  /** The rows to send: a row left empty on both sides is dropped, anything else is kept (and checked). */
+  function exclRows(w) { return w.excludePaths.filter(function (e) { return e.glob !== '' || e.reason !== ''; }); }
+  /** The lines for the secscan.yaml of a CI run (the admin's own config is not read there). */
+  function exclYaml(list) {
+    return 'target:\n  exclude_paths:\n' + list.map(function (e) { return '    - glob: ' + JSON.stringify(e.glob) + '\n      reason: ' + JSON.stringify(e.reason); }).join('\n');
   }
   function wizSource(w) {
     return w.srcType === 'repo' ? { kind: 'url', url: w.repo.trim() } : { kind: 'path', path: w.localPath.trim() };
@@ -337,6 +353,10 @@
       if (names.some(function (n, i) { return names.indexOf(n) !== i; })) return t('wiz.errCompDup');
     }
     if (step === 2 && !w.scope.length) return t('easy.confirm.nothing');
+    if (step === 2) {
+      var rows = exclRows(w);
+      if (rows.length > 50 || rows.some(function (e) { return !exclGlobOk(e.glob) || !exclReasonOk(e.reason); })) return t('admin.excl.err');
+    }
     return null;
   }
   /** A refused source or a failed create, as the user should read it. */
@@ -349,6 +369,7 @@
       if (f.indexOf('id') >= 0) return t('projects.errId');
       if (f.indexOf('components') >= 0) return t('wiz.errCompPath');
       if (f.indexOf('scope') >= 0) return t('easy.confirm.nothing');
+      if (f.indexOf('excludePaths') >= 0) return t('admin.excl.err');
     }
     return t('admin.errInternal');
   }
@@ -379,7 +400,8 @@
       for (var i = 0; i < WIZ_STEPS.length - 1; i++) { var e = wizError(w, i); if (e) { w.err = e; w.step = i; draw(); return; } }
       w.busy = true; draw();
       var body = { id: w.id, description: w.description, source: wizSource(w), detectionId: w.detectionId, runNow: w.runNow,
-        components: w.components.map(function (c) { return { name: c.name.trim(), path: c.path.trim(), languages: c.languages }; }), scope: w.scope };
+        components: w.components.map(function (c) { return { name: c.name.trim(), path: c.path.trim(), languages: c.languages }; }), scope: w.scope,
+        excludePaths: exclRows(w).map(function (e) { return { glob: e.glob, reason: e.reason }; }) };
       apiS('POST', '/api/projects', body).then(function (r) {
         w.busy = false;
         if (guard401(r)) return;
@@ -440,7 +462,24 @@
             } }),
               h('span', null, h('strong', { text: t('easy.plan.' + id) }), h('br'), h('span', { class: 'help', text: t('easy.plan.' + id + 'Help') }))));
         })),
-        w.scope.length ? null : h('div', { class: 'alert warn' }, t('easy.confirm.nothing')));
+        w.scope.length ? null : h('div', { class: 'alert warn' }, t('easy.confirm.nothing')),
+        exclBlock());
+    }
+    /** ADR-0011: places whose findings are left out of the open count (glob + reason per row). */
+    function exclBlock() {
+      var rows = w.excludePaths.map(function (e) {
+        return h('li', { class: 'wc' },
+          h('div', { class: 'form-grid' },
+            field(t('admin.excl.glob'), input({ value: e.glob, placeholder: 'e2e-targets/*', spellcheck: 'false', oninput: function (ev) { e.glob = ev.target.value; } }), t('admin.excl.globHelp')),
+            field(t('admin.excl.reason'), input({ value: e.reason, maxlength: '200', oninput: function (ev) { e.reason = ev.target.value; } }))),
+          h('div', { class: 'row' }, h('span', { class: 'grow' }),
+            btn(t('common.remove'), function () { w.excludePaths = w.excludePaths.filter(function (x) { return x !== e; }); draw(); }, { kind: 'small danger' })));
+      });
+      return h('div', { class: 'subcard' },
+        h('h3', { text: t('admin.excl.title') }),
+        h('p', { class: 'help', text: t('admin.excl.help') }),
+        rows.length ? h('ul', { class: 'wc-list' }, rows) : h('p', { class: 'muted', text: t('admin.excl.none') }),
+        btn(t('admin.excl.add'), function () { w.excludePaths.push({ glob: '', reason: '' }); draw(); }));
     }
     function reviewStep() {
       var missing = [];
@@ -453,6 +492,7 @@
           [t('admin.wiz.source'), code(src.kind === 'url' ? src.url : src.path)],
           [t('projects.components'), w.components.length ? h('span', null, w.components.map(compChip)) : '—'],
           [t('admin.wiz.scope'), w.scope.length ? h('span', null, w.scope.map(function (id) { return h('span', { class: 'chip' }, t('easy.plan.' + id)); })) : '—'],
+          [t('admin.excl.title'), exclRows(w).length ? h('span', null, exclRows(w).map(function (e) { return h('span', { class: 'chip', text: e.glob }); })) : '—'],
         ]),
         h('div', { class: 'alert info' }, t('admin.wiz.notCovered')),
         toggle(t('wiz.runNow'), w.runNow, function (v) { w.runNow = v; }));
@@ -520,6 +560,8 @@
     return card(t('findings.list'), h('div', null,
       h('p', { class: 'help', text: t('admin.results.reportAt', { when: fmtDate(summary.reportAt) }) }),
       summary.problems.map(function (p) { return h('div', { class: 'alert warn' }, t('admin.results.problem.' + p)); }),
+      summary.excludedNotes && summary.excludedNotes.overHalf ? h('div', { class: 'alert warn' }, t('admin.results.excludedOverHalf')) : null,
+      summary.excludedNotes && summary.excludedNotes.returned > 0 ? h('div', { class: 'alert warn' }, t('admin.results.excludedReturned', { n: fmtNum(summary.excludedNotes.returned) })) : null,
       summary.shown < summary.total ? h('div', { class: 'alert warn' }, t('admin.results.truncated', { shown: fmtNum(summary.shown), total: fmtNum(summary.total) })) : null,
       head, listEl,
       summary.ignored > 0 ? h('p', { class: 'help', text: t('admin.results.ignored', { n: fmtNum(summary.ignored) }) }) : null));
@@ -529,6 +571,20 @@
   function screenProject(id) {
     var wrap = h('div');
     var data = null, notFound = false, findings = null, findingsAt = null;
+    var exEdit = null, exBusy = false, exErr = null;
+    /** ADR-0011: save the edited places of an existing project (PATCH; the server checks them again). */
+    function exSave() {
+      var rows = exEdit.filter(function (e) { return e.glob !== '' || e.reason !== ''; });
+      if (rows.length > 50 || rows.some(function (e) { return !exclGlobOk(e.glob) || !exclReasonOk(e.reason); })) { exErr = t('admin.excl.err'); draw(); return; }
+      exBusy = true; exErr = null; draw();
+      apiS('PATCH', '/api/projects/' + encodeURIComponent(id), { excludePaths: rows }).then(function (r) {
+        exBusy = false;
+        if (guard401(r)) return;
+        if (r.status === 200) { data.project = r.data.project; exEdit = null; toast(t('admin.excl.saved'), 'ok'); load(); return; }
+        exErr = r.status === 409 ? t('admin.excl.busy') : r.status === 400 ? t('admin.excl.err') : t('admin.errInternal');
+        draw();
+      });
+    }
     function loadFindings() {
       apiS('GET', '/api/projects/' + encodeURIComponent(id) + '/findings').then(function (r) {
         if (guard401(r)) return;
@@ -589,6 +645,30 @@
         kv([[t('admin.wiz.source'), code(p.source.kind === 'url' ? p.source.url : p.source.path)],
           [t('projects.components'), h('span', null, p.components.map(compChip))],
           [t('admin.wiz.scope'), h('span', null, p.scope.map(function (s) { return h('span', { class: 'chip' }, t('easy.plan.' + s)); }))]]))));
+      var ex = p.excludePaths || [];
+      var exCounts = data.results && data.results.excludedPaths ? data.results.excludedPaths : [];
+      if (exEdit === null) exEdit = ex.map(function (e) { return { glob: e.glob, reason: e.reason }; });
+      var exRows = exEdit.map(function (e) {
+        var c = exCounts.filter(function (x) { return x.glob === e.glob; })[0];
+        return h('li', { class: 'wc' },
+          h('div', { class: 'form-grid' },
+            field(t('admin.excl.glob'), input({ value: e.glob, placeholder: 'e2e-targets/*', spellcheck: 'false', oninput: function (ev) { e.glob = ev.target.value; } }), t('admin.excl.globHelp')),
+            field(t('admin.excl.reason'), input({ value: e.reason, maxlength: '200', oninput: function (ev) { e.reason = ev.target.value; } }))),
+          h('div', { class: 'row' },
+            c ? h('span', { class: 'chip', text: t('admin.excl.counts', { total: fmtNum(c.total), n: fmtNum(c.newCount) }) }) : null,
+            h('span', { class: 'grow' }),
+            btn(t('common.remove'), function () { exEdit = exEdit.filter(function (x) { return x !== e; }); draw(); }, { kind: 'small danger' })));
+      });
+      wrap.appendChild(card(t('admin.excl.title'), h('div', null,
+        h('p', { class: 'help', text: t('admin.excl.help') }),
+        data.results && data.results.reportAt !== null ? h('p', { class: 'help', text: t('admin.results.excluded', { n: fmtNum(data.results.excluded) }) }) : null,
+        exErr ? h('div', { class: 'alert warn' }, exErr) : null,
+        exRows.length ? h('ul', { class: 'wc-list' }, exRows) : h('p', { class: 'muted', text: t('admin.excl.none') }),
+        h('div', { class: 'row' },
+          btn(t('admin.excl.add'), function () { exEdit.push({ glob: '', reason: '' }); draw(); }),
+          btn(t('admin.excl.save'), exSave, { kind: 'primary', disabled: exBusy || busy })),
+        busy ? h('p', { class: 'help', text: t('admin.excl.busy') }) : null,
+        ex.length ? h('div', null, h('p', { class: 'help', text: t('admin.excl.yamlHelp') }), h('pre', { class: 'mono', text: exclYaml(ex) })) : null)));
     }
     draw();
     load();

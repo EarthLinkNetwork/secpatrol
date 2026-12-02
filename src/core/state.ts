@@ -26,6 +26,12 @@ export interface StateEntry {
    * Absent when no glob rule hit (and in older state files).
    */
   globKeys?: string[];
+  /**
+   * Keys (excludeKeyOf) of the `target.exclude_paths` globs that hit this finding when it was last
+   * seen (ADR-0011). Sorted. Carried forward verbatim, so a carried entry stays `excluded` while
+   * ANY of these globs is still configured. Absent when no glob hit (and in older state files).
+   */
+  excludeKeys?: string[];
 }
 
 /** Cumulative counters kept with the baseline (ADR-0007 §3): never derived from the history. */
@@ -34,6 +40,8 @@ export interface StateTotals {
   fixedTotal: number;
   /** Findings that disappeared while ignored. */
   ignoredGoneTotal: number;
+  /** Findings that disappeared while excluded (ADR-0011). Absent in older state files (read as 0). */
+  excludedGoneTotal?: number;
 }
 
 /** matchKey for a (ruleId, path) pair — the same value ignore/remediation `match:` rules compute. */
@@ -100,7 +108,11 @@ export function readState(stateDir: string, profile: string): ScanState {
 function isTotals(v: unknown): v is StateTotals {
   if (typeof v !== 'object' || v === null) return false;
   const t = v as Record<string, unknown>;
-  return Number.isInteger(t.fixedTotal) && Number.isInteger(t.ignoredGoneTotal);
+  return (
+    Number.isInteger(t.fixedTotal) &&
+    Number.isInteger(t.ignoredGoneTotal) &&
+    (t.excludedGoneTotal === undefined || Number.isInteger(t.excludedGoneTotal))
+  );
 }
 
 export function writeState(stateDir: string, profile: string, state: ScanState): void {
@@ -126,12 +138,15 @@ export function stateFromFindings(
   scannerMeta?: Record<string, ScannerMetaEntry>,
   /** The ignore index's globKeysOf (one place decides; Amendment 5). Omitted => no glob keys. */
   globKeysOf?: (f: Finding) => string[],
+  /** The exclude index's keysOf (ADR-0011). Omitted => no exclude keys. */
+  excludeKeysOf?: (f: Finding) => string[],
 ): ScanState {
   const nowIso = now.toISOString();
   const findingsState: Record<string, StateEntry> = { ...carriedForward };
   for (const f of findings) {
     const priorEntry = prev.findings[f.fingerprint];
     const globKeys = globKeysOf?.(f) ?? [];
+    const excludeKeys = excludeKeysOf?.(f) ?? [];
     findingsState[f.fingerprint] = {
       firstSeen: priorEntry?.firstSeen ?? nowIso,
       lastSeen: nowIso,
@@ -140,6 +155,7 @@ export function stateFromFindings(
       ...(f.scope !== undefined ? { scope: f.scope } : {}),
       ...(f.location.path !== undefined ? { matchKey: matchKeyOf(f.ruleId, f.location.path) } : {}),
       ...(globKeys.length > 0 ? { globKeys } : {}),
+      ...(excludeKeys.length > 0 ? { excludeKeys } : {}),
     };
   }
   return {

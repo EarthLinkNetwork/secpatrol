@@ -69,7 +69,7 @@ const FINDING = obj({
   epss: opt(num),
   message: opt(str),
   scope: opt(str),
-  diffState: opt(oneOf('new', 'resolved', 'continuing', 'ignored')),
+  diffState: opt(oneOf('new', 'resolved', 'continuing', 'ignored', 'excluded')),
   notes: opt(arr(str)),
   firstSeen: opt(str),
   acceptedBy: opt(arr(int)),
@@ -82,7 +82,7 @@ const REPORT = obj({
   profile: str,
   generatedAt: str,
   findings: arr(FINDING),
-  counts: obj({ new: int, continuing: int, ignored: int, resolved: int }),
+  counts: obj({ new: int, continuing: int, ignored: int, resolved: int, excluded: opt(int) }),
   scannersRun: arr(str),
   scannersSkipped: arr(SKIPPED),
   scannersFailed: arr(SKIPPED),
@@ -105,13 +105,17 @@ const REPORT = obj({
   acceptance: opt(
     obj({
       rules: arr(
-        obj({ index: int, kind: str, ruleId: opt(str), target: str, reason: str, expires: nullable(str), active: bool, hits: num }),
+        obj({ index: int, kind: str, ruleId: opt(str), target: str, reason: str, expires: nullable(str), active: bool, hits: num, hitsExcluded: opt(num) }),
       ),
     }),
   ),
   carriedForward: opt(
-    arr(obj({ scanner: str, scope: opt(str), severity: str, holes: num, ignored: num, tasked: num, stalled: num })),
+    arr(obj({ scanner: str, scope: opt(str), severity: str, holes: num, ignored: num, tasked: num, stalled: num, excluded: opt(num) })),
   ),
+  excludedPaths: opt(
+    arr(obj({ glob: str, reason: str, total: num, newCount: num, bySeverity: record(num), byScanner: record(num) })),
+  ),
+  excludedPathsSummary: opt(obj({ excluded: num, repoFindings: num, overHalf: bool, returned: num })),
 });
 
 /** null when every value the dashboard uses has its type; otherwise the first wrong place (e.g. `findings[3].ruleId`). */

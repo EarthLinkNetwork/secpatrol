@@ -20,7 +20,7 @@ export interface Finding {
   raw: unknown;
   /** service×region partial-scan carry-forward unit (prowler); absent for repo scanners. */
   scope?: string;
-  diffState?: 'new' | 'resolved' | 'continuing' | 'ignored';
+  diffState?: 'new' | 'resolved' | 'continuing' | 'ignored' | 'excluded';
   notes?: string[];
   // ADR-0008: set in report.json after the baseline is classified (absent in older reports).
   /** First time this fingerprint was seen (the saved baseline's value, ISO). */

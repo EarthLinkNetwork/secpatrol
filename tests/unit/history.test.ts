@@ -43,7 +43,7 @@ describe('buildRunRecord', () => {
     const r = buildRunRecord(input());
     expect(r.open).toEqual({ critical: 1, high: 2, medium: 0, low: 0, info: 0 });
     expect(r.newBySeverity).toEqual({ critical: 1, high: 1, medium: 0, low: 0, info: 0 });
-    expect(r.counts).toEqual({ new: 2, continuing: 1, ignored: 1, resolved: 3 });
+    expect(r.counts).toEqual({ new: 2, continuing: 1, ignored: 1, resolved: 3, excluded: 0 });
     expect(r.status).toBe('ok');
     expect(r.runAt).toBe('2026-11-06T12:06:29.539Z');
     expect(r.scanners.skipped).toEqual([{ scanner: 'zap', category: 'not-configured' }]);

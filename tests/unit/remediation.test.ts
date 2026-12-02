@@ -142,7 +142,7 @@ describe('summarizeRemediation', () => {
     expect(summary.ignored).toBe(2);
     expect(summary.ignoredNoExpiry).toBe(1);
     expect(summary.fixedThisRun).toBe(2); // gone1, gone2 (goneIgn disappeared while ignored)
-    expect(totals).toEqual({ fixedTotal: 12, ignoredGoneTotal: 2 });
+    expect(totals).toEqual({ fixedTotal: 12, ignoredGoneTotal: 2, excludedGoneTotal: 0 });
     expect(summary.foundTotal).toBe(12 + 2 + 3 + 2);
   });
 
@@ -155,7 +155,7 @@ describe('summarizeRemediation', () => {
 
   it('starts totals from zero for a state written before ADR-0007', () => {
     const { totals } = summarizeRemediation(summaryInput({ prev: { findings: {} }, resolvedFingerprints: [] }));
-    expect(totals).toEqual({ fixedTotal: 0, ignoredGoneTotal: 0 });
+    expect(totals).toEqual({ fixedTotal: 0, ignoredGoneTotal: 0, excludedGoneTotal: 0 });
   });
 });
 

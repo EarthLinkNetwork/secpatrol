@@ -12,6 +12,7 @@ export type AuditEvent =
   | 'logout'
   | 'password.reset'
   | 'project.created'
+  | 'project.excludes_changed'
   | 'run.started';
 
 export interface AuditEntry {

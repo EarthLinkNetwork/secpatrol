@@ -258,6 +258,86 @@ describe('POST /api/projects', () => {
     expect(p.scanners.npm_audit.enabled).toBe(true);
   });
 
+  it('ADR-0011: exclude_paths of a new project go into the generated YAML as JSON, and bad rows are refused (400, no files)', async () => {
+    const rows = [
+      { glob: 'e2e-targets/*', reason: 'teaching targets: "quoted" # not a comment' },
+      { glob: 'tests/fixtures/*', reason: 'fake secrets' },
+    ];
+    const r = await api('POST', '/api/projects', project('shop', { kind: 'path', path: 'shop' }, { excludePaths: rows }));
+    expect(r.status).toBe(201);
+    const yaml = readFileSync(join(stateDir, 'admin', 'projects', 'shop.yaml'), 'utf8');
+    expect(yaml).toContain(`exclude_paths: ${JSON.stringify(rows)}`);
+    expect(parseConfig(yaml).config!.profiles['p-shop']!.target.exclude_paths).toEqual(rows);
+    expect((await api('GET', '/api/projects/shop')).json.project).toMatchObject({ excludePaths: rows });
+    // a project made without the field has none, and its YAML has no such line
+    expect((await api('POST', '/api/projects', project('plain', { kind: 'path', path: 'shop' }))).status).toBe(201);
+    expect(readFileSync(join(stateDir, 'admin', 'projects', 'plain.yaml'), 'utf8')).not.toContain('exclude_paths');
+    expect((await api('GET', '/api/projects/plain')).json.project).toMatchObject({ excludePaths: [] });
+    for (const bad of [[{ glob: '*.ts', reason: 'x' }], [{ glob: 'a/*', reason: '' }], 'a/*', [{ glob: 'a/*', reason: 'x', extra: 1 }]]) {
+      expect(await api('POST', '/api/projects', project('bad-one', { kind: 'path', path: 'shop' }, { excludePaths: bad }))).toMatchObject({
+        status: 400,
+        json: { error: 'invalid_input', fields: ['excludePaths'] },
+      });
+    }
+    expect(existsSync(join(stateDir, 'admin', 'projects', 'bad-one.json'))).toBe(false);
+  });
+
+  it('ADR-0011: PATCH changes only the exclude_paths of an existing project: add, remove, YAML rewritten, others untouched', async () => {
+    expect((await api('POST', '/api/projects', project('shop', { kind: 'path', path: 'shop' }))).status).toBe(201);
+    expect((await api('POST', '/api/projects', { ...project('blog', { kind: 'path', path: 'blog' }), components: [{ name: 'app', path: '.', languages: ['go'] }] })).status).toBe(201);
+    const files = (id: string) => ({ yaml: join(stateDir, 'admin', 'projects', `${id}.yaml`), json: join(stateDir, 'admin', 'projects', `${id}.json`) });
+    const blogBefore = [readFileSync(files('blog').yaml, 'utf8'), readFileSync(files('blog').json, 'utf8')];
+    const shopJsonBefore = JSON.parse(readFileSync(files('shop').json, 'utf8')) as Record<string, unknown>;
+
+    const rows = [{ glob: 'e2e-targets/*', reason: 'teaching targets' }];
+    const add = await api('PATCH', '/api/projects/shop', { excludePaths: rows });
+    expect(add).toMatchObject({ status: 200, json: { project: { id: 'shop', excludePaths: rows } } });
+    expect(parseConfig(readFileSync(files('shop').yaml, 'utf8')).config!.profiles['p-shop']!.target.exclude_paths).toEqual(rows);
+    const shopJson = JSON.parse(readFileSync(files('shop').json, 'utf8')) as Record<string, unknown>;
+    expect({ ...shopJson, excludePaths: shopJsonBefore.excludePaths }).toEqual(shopJsonBefore); // nothing else changed
+    expect((await api('GET', '/api/projects/shop')).json.project).toMatchObject({ excludePaths: rows });
+
+    const remove = await api('PATCH', '/api/projects/shop', { excludePaths: [] });
+    expect(remove.status).toBe(200);
+    expect(readFileSync(files('shop').yaml, 'utf8')).not.toContain('exclude_paths');
+    expect((await api('GET', '/api/projects/shop')).json.project).toMatchObject({ excludePaths: [] });
+
+    expect([readFileSync(files('blog').yaml, 'utf8'), readFileSync(files('blog').json, 'utf8')]).toEqual(blogBefore);
+    expect(readFileSync(join(stateDir, 'admin', 'audit.jsonl'), 'utf8')).toContain('"event":"project.excludes_changed","target":"shop"');
+  });
+
+  it('ADR-0011: PATCH refuses bad rows (400, nothing written), a missing field, an unknown project (404) and a missing CSRF token (403)', async () => {
+    expect((await api('POST', '/api/projects', project('shop', { kind: 'path', path: 'shop' }, { excludePaths: [{ glob: 'a/*', reason: 'keep' }] }))).status).toBe(201);
+    const yaml = join(stateDir, 'admin', 'projects', 'shop.yaml');
+    const before = readFileSync(yaml, 'utf8');
+    for (const bad of [[{ glob: '*.ts', reason: 'x' }], [{ glob: 'a/*', reason: '' }], 'a/*', [{ glob: 'a/*', reason: 'x', extra: 1 }], undefined]) {
+      expect(await api('PATCH', '/api/projects/shop', bad === undefined ? {} : { excludePaths: bad }), JSON.stringify(bad)).toMatchObject({
+        status: 400,
+        json: { error: 'invalid_input', fields: ['excludePaths'] },
+      });
+    }
+    expect(readFileSync(yaml, 'utf8')).toBe(before);
+    expect((await api('PATCH', '/api/projects/nope', { excludePaths: [] })).status).toBe(404);
+    // no CSRF header, and a wrong one
+    const noCsrf = await call(admin.port, 'PATCH', '/api/projects/shop', { headers: { Cookie: `sp_session=${sid}`, Origin: origin }, body: { excludePaths: [] } });
+    expect(noCsrf).toMatchObject({ status: 403, json: { error: 'csrf' } });
+    const wrong = await call(admin.port, 'PATCH', '/api/projects/shop', { headers: { Cookie: `sp_session=${sid}`, Origin: origin, 'X-CSRF-Token': 'x'.repeat(40) }, body: { excludePaths: [] } });
+    expect(wrong.status).toBe(403);
+    // no session
+    const anon = await call(admin.port, 'PATCH', '/api/projects/shop', { headers: { Origin: origin }, body: { excludePaths: [] } });
+    expect(anon.status).toBe(401);
+    expect(readFileSync(yaml, 'utf8')).toBe(before);
+  });
+
+  it('ADR-0011: PATCH answers 409 while a scan of that project is queued or running, and works once it ends', async () => {
+    const r = await api('POST', '/api/projects', project('shop', { kind: 'path', path: 'shop' }, { runNow: true }));
+    expect(r.status).toBe(201);
+    expect(await api('PATCH', '/api/projects/shop', { excludePaths: [] })).toMatchObject({ status: 409, json: { error: 'already_running' } });
+    writeFileSync(release, '');
+    await (admin.app.launcher as ChildProcessLauncher).settled('shop');
+    expect((await api('PATCH', '/api/projects/shop', { excludePaths: [{ glob: 'a/*', reason: 'r' }] })).status).toBe(200);
+  });
+
   it('refuses a taken id (409), an id whose state folder exists (409), bad fields (400) and a bad source (400)', async () => {
     expect((await api('POST', '/api/projects', project('shop', { kind: 'path', path: 'shop' }))).status).toBe(201);
     expect(await api('POST', '/api/projects', project('shop', { kind: 'path', path: 'shop' }))).toMatchObject({ status: 409, json: { error: 'exists' } });

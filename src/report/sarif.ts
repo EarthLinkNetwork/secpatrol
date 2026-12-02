@@ -1,6 +1,7 @@
 // SARIF 2.1.0 report (SDD §7). partialFingerprints carry the ADR-0004 fingerprint so
 // GitHub code-scanning (and other SARIF consumers) can track findings across runs.
 import type { Finding, Severity } from '../core/finding.js';
+import { isOpenHole } from '../core/diff.js';
 import { type ReportInput, sortForReport } from './model.js';
 
 const SARIF_VERSION = '2.1.0';
@@ -33,7 +34,7 @@ function physicalLocation(f: Finding): Record<string, unknown> | undefined {
 }
 
 export function renderSarif(input: ReportInput): string {
-  const findings = sortForReport(input.findings).filter((f) => f.diffState !== 'ignored');
+  const findings = sortForReport(input.findings).filter((f) => isOpenHole(f.diffState));
 
   // One rule object per distinct ruleId, in first-seen order.
   const ruleIndex = new Map<string, number>();

@@ -74,7 +74,8 @@ export interface RunRecord {
    * exits 2 for another reason (e.g. notification delivery) is still `ok` here.
    */
   status: 'ok' | 'failed';
-  counts: { new: number; continuing: number; ignored: number; resolved: number };
+  /** `excluded` (ADR-0011) is absent in records written before exclude_paths (read as 0). */
+  counts: { new: number; continuing: number; ignored: number; resolved: number; excluded?: number };
   /** Findings seen THIS run that are open (new + continuing), by severity. */
   open: Record<Severity, number>;
   /** Severity breakdown of this run's NEW findings. */
@@ -94,7 +95,7 @@ export interface RunRecordInput {
   runAt: Date;
   profile: string;
   findings: ReadonlyArray<{ severity: Severity; diffState?: string }>;
-  counts: { new: number; continuing: number; ignored: number; resolved: number };
+  counts: { new: number; continuing: number; ignored: number; resolved: number; excluded?: number };
   /** The state saved as the new baseline (its entries include carried-forward findings). */
   baselineEntries: ReadonlyArray<{ severity: Severity }>;
   scannersRun: readonly string[];
@@ -132,6 +133,7 @@ export function buildRunRecord(input: RunRecordInput): RunRecord {
       continuing: input.counts.continuing,
       ignored: input.counts.ignored,
       resolved: input.counts.resolved,
+      excluded: input.counts.excluded ?? 0,
     },
     open,
     newBySeverity,
@@ -163,7 +165,7 @@ const REMEDIATION_COUNTS = [
  * ADR-0007 Amendment 1 counts. Optional: records written before them must stay valid (a required
  * key would drop every older record from index.json and history.md).
  */
-const OPTIONAL_REMEDIATION_COUNTS = ['ignoredByGlob', 'ignoredButTasked', 'globRulesExpiringSoon'] as const;
+const OPTIONAL_REMEDIATION_COUNTS = ['ignoredByGlob', 'ignoredButTasked', 'globRulesExpiringSoon', 'excluded', 'excludedGoneTotal'] as const;
 
 const isCount = (x: unknown): boolean => Number.isInteger(x) && (x as number) >= 0;
 
@@ -377,12 +379,12 @@ export function renderHistoryMarkdown(profile: string, records: readonly RunReco
       'Severity columns are critical / high / medium / low / info. ' +
       '"baseline" includes findings kept from scanners that failed or were skipped this run.',
     '',
-    '| run (UTC) | status | holes | tasked | untriaged | stalled | fixed total | new | continuing | resolved | ignored | open (this run) | baseline | new by severity | scanners ran | skipped | failed |',
-    '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- | ---: | --- | --- |',
+    '| run (UTC) | status | holes | tasked | untriaged | stalled | fixed total | new | continuing | resolved | ignored | excluded | open (this run) | baseline | new by severity | scanners ran | skipped | failed |',
+    '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- | ---: | --- | --- |',
   ];
   for (const r of records) {
     lines.push(
-      `| ${r.runAt} | ${r.status} | ${rc(r, 'holes')} | ${rc(r, 'tasked')} | ${rc(r, 'untriaged')} | ${rc(r, 'stalled')} | ${rc(r, 'fixedTotal')} | ${r.counts.new} | ${r.counts.continuing} | ${r.counts.resolved} | ${r.counts.ignored} | ` +
+      `| ${r.runAt} | ${r.status} | ${rc(r, 'holes')} | ${rc(r, 'tasked')} | ${rc(r, 'untriaged')} | ${rc(r, 'stalled')} | ${rc(r, 'fixedTotal')} | ${r.counts.new} | ${r.counts.continuing} | ${r.counts.resolved} | ${r.counts.ignored} | ${r.counts.excluded ?? 0} | ` +
         `${sev(r.open)} | ${sev(r.baseline)} | ${sev(r.newBySeverity)} | ${r.scanners.ran.length} | ` +
         `${outcomes(r.scanners.skipped)} | ${outcomes(r.scanners.failed)} |`,
     );

@@ -29,6 +29,15 @@ profiles:
         external_id_env: null
       # DAST target URLs. Must be allow-listed below (ADR-0003 default-deny).
       urls: []
+      # Places to keep out of the open count (ADR-0011): test fixtures, teaching targets, vendored
+      # code. List them here (never in the scanned repository: whoever can push there could hide
+      # a finding). The first directory is written out, then * for the rest; `reason` is required.
+      # Excluded findings are still counted in the report under "Excluded paths".
+      #   exclude_paths:
+      #     - glob: e2e-targets/*
+      #       reason: intentionally vulnerable test targets
+      #     - glob: tests/fixtures/*
+      #       reason: fake secrets and sample tool output used as test data
 
     scanners:
       # --- free static / dependency (the $0 default set) ---
@@ -374,6 +383,14 @@ profiles:
         role_arn_env: null
         external_id_env: null
       urls: []
+      # Places kept out of the open count (ADR-0011): this repository's own deliberately weak test
+      # targets and fake-secret fixtures. Findings there still appear, with counts, under
+      # "Excluded paths" in the report. The first directory is written out; * matches any text.
+      exclude_paths:
+        - glob: e2e-targets/*
+          reason: intentionally vulnerable targets used by the end-to-end tests
+        - glob: tests/fixtures/*
+          reason: fake secrets and sample tool output used as test data
 
     scanners:
       # Same $0 static/dependency set as `default` — provisioned by the scan

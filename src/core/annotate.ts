@@ -25,6 +25,7 @@ const iso = (t: number): string => new Date(t).toISOString();
 export function annotateReport(input: AnnotateInput): void {
   const { report, next, classified, rulesOf } = input;
   const hits = new Map<number, number>();
+  const hitsExcluded = new Map<number, number>();
   const ruleIdsOf = (fp: string): number[] => {
     const e = next.findings[fp];
     return rulesOf(fp, e?.matchKey, e?.globKeys);
@@ -32,6 +33,11 @@ export function annotateReport(input: AnnotateInput): void {
 
   // Hits are counted over the whole saved baseline (carried-forward entries included), like `ignored`.
   for (const [fp, c] of classified) {
+    if (c.excluded) {
+      // excluded > ignored (ADR-0011): the rule no longer hits it, but a reader must see why it reads 0.
+      for (const i of ruleIdsOf(fp)) hitsExcluded.set(i, (hitsExcluded.get(i) ?? 0) + 1);
+      continue;
+    }
     if (!c.ignored) continue;
     for (const i of ruleIdsOf(fp)) hits.set(i, (hits.get(i) ?? 0) + 1);
   }
@@ -63,8 +69,12 @@ export function annotateReport(input: AnnotateInput): void {
     const key = `${scanner}\0${e.scope ?? ''}\0${e.severity}`;
     let g = groups.get(key);
     if (g === undefined) {
-      g = { scanner, ...(e.scope !== undefined ? { scope: e.scope } : {}), severity: e.severity, holes: 0, ignored: 0, tasked: 0, stalled: 0 };
+      g = { scanner, ...(e.scope !== undefined ? { scope: e.scope } : {}), severity: e.severity, holes: 0, ignored: 0, tasked: 0, stalled: 0, excluded: 0 };
       groups.set(key, g);
+    }
+    if (c.excluded) {
+      g.excluded = (g.excluded ?? 0) + 1;
+      continue;
     }
     if (c.ignored) {
       g.ignored += 1;
@@ -87,6 +97,7 @@ export function annotateReport(input: AnnotateInput): void {
     expires: r.expires,
     active: r.active,
     hits: r.active ? (hits.get(r.index) ?? 0) : 0,
+    hitsExcluded: r.active ? (hitsExcluded.get(r.index) ?? 0) : 0,
   }));
   report.acceptance = { rules };
 }
@@ -109,7 +120,16 @@ export interface FinalizeInput {
  */
 export function finalizeRun(input: FinalizeInput): { summary: RemediationSummary; runRecord: RunRecord } {
   const { profile, now, prev, res, ignores, remediation } = input;
-  const classified = classifyEntries({ profile, now, next: res.nextState, isIgnored: ignores.entry, rules: remediation.rules });
+  // The index the scan itself used (RunScanResult.excludes): there is no second one to forget to pass.
+  const isExcluded = res.excludes.entryExcluded;
+  const classified = classifyEntries({
+    profile,
+    now,
+    next: res.nextState,
+    isIgnored: ignores.entry,
+    rules: remediation.rules,
+    isExcluded,
+  });
   const { summary, totals } = summarizeRemediation({
     profile,
     now,
@@ -118,6 +138,7 @@ export function finalizeRun(input: FinalizeInput): { summary: RemediationSummary
     resolvedFingerprints: res.diff.resolved.map((r) => r.fingerprint),
     isIgnored: ignores.entry,
     rules: remediation.rules,
+    isExcluded,
     remediationFileLoaded: remediation.loaded,
     uninspected: res.reportInput.uninspectedScopes.length,
     globRulesExpiringSoon: ignores.globRulesExpiringSoon,

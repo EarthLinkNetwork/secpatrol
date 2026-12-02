@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { getProfile, parseConfig } from '../config/schema.js';
+import { MAX_EXCLUDE_PATHS, excludeGlobProblem, excludeReasonProblem, getProfile, parseConfig, type ExcludePath } from '../config/schema.js';
 import { ALL_SCANNERS, renderProfile, type ProjectFacts, type ScannerChoice } from '../init/wizard.js';
 import { LANGUAGE_IDS, type LanguageId } from './detect.js';
 import { DIR_MODE, adminStateDir, writeFileAtomic } from './store.js';
@@ -48,6 +48,8 @@ export interface ProjectRecord {
   components: ProjectComponent[];
   scope: ScopeId[];
   scanners: ScannerChoice[];
+  /** `target.exclude_paths` of the generated profile (ADR-0011). Absent in records made before it. */
+  excludePaths?: ExcludePath[];
   createdAt: string;
 }
 
@@ -77,12 +79,13 @@ export function projectFiles(stateDir: string, id: string): { json: string; yaml
 }
 
 /** The generated config: one local profile p-<id>, issues off, state and reports from the environment. */
-export function renderProjectConfig(rec: Pick<ProjectRecord, 'id' | 'source' | 'scanners'>): string {
+export function renderProjectConfig(rec: Pick<ProjectRecord, 'id' | 'source' | 'scanners' | 'excludePaths'>): string {
   const answers = {
     targetPath: rec.source.kind === 'path' ? rec.source.realPath : '.',
     scanners: rec.scanners,
     issues: false,
     repoUrl: rec.source.kind === 'url' ? rec.source.url : null,
+    excludePaths: rec.excludePaths ?? [],
   };
   return (
     `# Written by the secpatrol admin UI for project ${rec.id}. Do not edit; the admin writes it again.\n` +
@@ -95,7 +98,7 @@ export function renderProjectConfig(rec: Pick<ProjectRecord, 'id' | 'source' | '
 export type ConfigCheck = { ok: true; yaml: string } | { ok: false; reason: 'config_invalid' };
 
 /** Renders and validates the config with parseConfig (§3.4); the profile must be p-<id> with issues off. */
-export function buildProjectConfig(rec: Pick<ProjectRecord, 'id' | 'source' | 'scanners'>): ConfigCheck {
+export function buildProjectConfig(rec: Pick<ProjectRecord, 'id' | 'source' | 'scanners' | 'excludePaths'>): ConfigCheck {
   const yaml = renderProjectConfig(rec);
   const parsed = parseConfig(yaml);
   if (!parsed.ok || !parsed.config) return { ok: false, reason: 'config_invalid' };
@@ -107,13 +110,29 @@ export function buildProjectConfig(rec: Pick<ProjectRecord, 'id' | 'source' | 's
 
 // ---------------------------------------------------------------- input validation
 
-export type ProjectField = 'id' | 'description' | 'components' | 'scope';
+export type ProjectField = 'id' | 'description' | 'components' | 'scope' | 'excludePaths';
 
 export interface ProjectInput {
   id: string;
   description: string;
   components: ProjectComponent[];
   scope: ScopeId[];
+  excludePaths: ExcludePath[];
+}
+
+export type SetExcludeResult = { ok: true; project: ProjectRecord } | { ok: false; error: 'not_found' | 'busy' | 'config_invalid' };
+
+/** The exclude_paths rows of an untrusted body (create and change share this). null = a bad row or too many. */
+export function validateExcludePaths(raw: unknown): ExcludePath[] | null {
+  const rows = raw === undefined || raw === null ? [] : raw;
+  if (!Array.isArray(rows) || rows.length > MAX_EXCLUDE_PATHS) return null;
+  const out: ExcludePath[] = [];
+  for (const e of rows) {
+    const o = e && typeof e === 'object' && !Array.isArray(e) ? (e as Record<string, unknown>) : null;
+    if (o === null || Object.keys(o).some((k) => k !== 'glob' && k !== 'reason') || excludeGlobProblem(o.glob) !== null || excludeReasonProblem(o.reason) !== null) return null;
+    out.push({ glob: o.glob as string, reason: o.reason as string });
+  }
+  return out;
 }
 
 /** Checks the untrusted wizard fields; returns the clean values or the names of the bad fields. */
@@ -149,8 +168,11 @@ export function validateProjectInput(body: Record<string, unknown>): { ok: true;
   const scope: ScopeId[] = [];
   if (!Array.isArray(rawScope) || rawScope.length === 0 || !rawScope.every((s) => typeof s === 'string' && (SCOPE_IDS as readonly string[]).includes(s))) bad.push('scope');
   else scope.push(...SCOPE_IDS.filter((s) => (rawScope as string[]).includes(s)));
+  // ADR-0011: the same two checks as the config schema (one place), so the UI and `secscan validate` refuse alike.
+  const excludePaths = validateExcludePaths(body.excludePaths);
+  if (excludePaths === null) bad.push('excludePaths');
   if (bad.length) return { ok: false, fields: bad };
-  return { ok: true, value: { id, description: description as string, components: comps, scope } };
+  return { ok: true, value: { id, description: description as string, components: comps, scope, excludePaths: excludePaths ?? [] } };
 }
 
 // ---------------------------------------------------------------- store
@@ -178,6 +200,7 @@ export class ProjectStore {
         components: input.components,
         scope: input.scope,
         scanners: scannersForScope(input.scope, facts),
+        excludePaths: input.excludePaths,
         createdAt: new Date(this.now()).toISOString(),
       };
       if (rec.scanners.length === 0) return { ok: false, error: 'config_invalid' };
@@ -189,6 +212,34 @@ export class ProjectStore {
       // The YAML first, the record last: a project exists only once both are on disk.
       writeFileAtomic(files.yaml, cfg.yaml);
       writeFileAtomic(files.json, JSON.stringify(rec, null, 2) + '\n');
+      return { ok: true, project: rec };
+    };
+    const next = this.tail.then(run, run);
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+
+  /**
+   * ADR-0011 決定 6: change only the exclude_paths of an existing project. The YAML is built and checked
+   * with the same functions as at creation and written first, then the record (a failed check writes
+   * nothing). Runs through the same queue as create. `isBusy` is asked inside the queue: a project with a
+   * scan queued or running is left alone, as its run reads the YAML.
+   */
+  setExcludePaths(id: string, excludePaths: ExcludePath[], isBusy: () => Promise<boolean>): Promise<SetExcludeResult> {
+    const run = async (): Promise<SetExcludeResult> => {
+      const cur = this.get(id);
+      if (!cur) return { ok: false, error: 'not_found' };
+      if (await isBusy()) return { ok: false, error: 'busy' };
+      const rec: ProjectRecord = { ...cur, excludePaths };
+      const cfg = buildProjectConfig(rec);
+      if (!cfg.ok) return { ok: false, error: 'config_invalid' };
+      const files = projectFiles(this.stateDir, id);
+      // The record first, the YAML second. If we stop in between: when adding a path, the screen shows a
+      // path that is not excluded yet (the safe side); when removing one, the screen no longer shows a path
+      // the YAML still excludes, until the next change writes the YAML again. Both need a stop between two
+      // atomic writes, so they are rare.
+      writeFileAtomic(files.json, JSON.stringify(rec, null, 2) + '\n');
+      writeFileAtomic(files.yaml, cfg.yaml);
       return { ok: true, project: rec };
     };
     const next = this.tail.then(run, run);

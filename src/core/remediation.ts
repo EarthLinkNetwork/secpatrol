@@ -149,6 +149,13 @@ export interface RemediationSummary {
   fixedThisRun: number;
   fixedTotal: number;
   ignoredGoneTotal: number;
+  /**
+   * ADR-0011. Optional so run records written before it stay valid. Every summary this module builds
+   * sets them. excluded: baseline entries kept out of the count by exclude_paths (not holes, not
+   * ignored). excludedGoneTotal: cumulative entries that disappeared while excluded (never counted as fixed).
+   */
+  excluded?: number;
+  excludedGoneTotal?: number;
   foundTotal: number;
   uninspected: number;
   /**
@@ -169,9 +176,12 @@ export interface SummaryInput {
   profile: string;
   now: Date;
   /** Baseline read at the start of the run (its entries are the ones that may have been resolved). */
-  prev: { findings: Record<string, { matchKey?: string; globKeys?: string[] }>; totals?: { fixedTotal: number; ignoredGoneTotal: number } };
+  prev: {
+    findings: Record<string, { matchKey?: string; globKeys?: string[]; excludeKeys?: string[] }>;
+    totals?: { fixedTotal: number; ignoredGoneTotal: number; excludedGoneTotal?: number };
+  };
   /** Baseline about to be saved. */
-  next: { findings: Record<string, { firstSeen: string; matchKey?: string; globKeys?: string[] }> };
+  next: { findings: Record<string, { firstSeen: string; matchKey?: string; globKeys?: string[]; excludeKeys?: string[] }> };
   resolvedFingerprints: readonly string[];
   isIgnored: (
     fingerprint: string,
@@ -179,6 +189,11 @@ export interface SummaryInput {
     globKeys?: readonly string[] | undefined,
   ) => { noExpiry: boolean; byGlob?: boolean } | null;
   rules: readonly RemediationRule[];
+  /**
+   * exclude_paths (ADR-0011): true when any stored excludeKey is a glob configured now. Absent =>
+   * nothing is excluded. Precedence excluded > ignored: an excluded entry is neither a hole nor ignored.
+   */
+  isExcluded?: (excludeKeys?: readonly string[] | undefined) => boolean;
   remediationFileLoaded: boolean;
   uninspected: number;
   /** From the ignore index (ADR-0007 Amendment 1). Absent => 0. */
@@ -195,9 +210,11 @@ export interface EntryClass {
   rule: RemediationRule | null;
   /** A hole whose task is stalled. Always false for accepted entries. */
   stalled: boolean;
+  /** Kept out of the count by exclude_paths (ADR-0011). Then `ignored` is null and `stalled` false. */
+  excluded: boolean;
 }
 
-export type ClassifyInput = Pick<SummaryInput, 'profile' | 'now' | 'next' | 'isIgnored' | 'rules'>;
+export type ClassifyInput = Pick<SummaryInput, 'profile' | 'now' | 'next' | 'isIgnored' | 'rules' | 'isExcluded'>;
 
 /**
  * The one place that decides how each baseline entry counts (ADR-0008 §5). The headline counts,
@@ -206,9 +223,10 @@ export type ClassifyInput = Pick<SummaryInput, 'profile' | 'now' | 'next' | 'isI
 export function classifyEntries(input: ClassifyInput): Map<string, EntryClass> {
   const out = new Map<string, EntryClass>();
   for (const [fp, entry] of Object.entries(input.next.findings)) {
-    const ig = input.isIgnored(fp, entry.matchKey, entry.globKeys);
+    const excluded = input.isExcluded?.(entry.excludeKeys) === true;
+    const ig = excluded ? null : input.isIgnored(fp, entry.matchKey, entry.globKeys);
     const rule = findRemediation(input.rules, input.profile, { fingerprint: fp, matchKey: entry.matchKey, firstSeen: entry.firstSeen });
-    out.set(fp, { ignored: ig, rule, stalled: !ig && rule !== null && isStalled(rule, input.now) });
+    out.set(fp, { ignored: ig, rule, stalled: !excluded && !ig && rule !== null && isStalled(rule, input.now), excluded });
   }
   return out;
 }
@@ -219,8 +237,9 @@ export function classifyEntries(input: ClassifyInput): Map<string, EntryClass> {
  */
 export function summarizeRemediation(input: SummaryInput): {
   summary: RemediationSummary;
-  totals: { fixedTotal: number; ignoredGoneTotal: number };
+  totals: { fixedTotal: number; ignoredGoneTotal: number; excludedGoneTotal: number };
 } {
+  let excludedCount = 0;
   let holes = 0;
   let tasked = 0;
   let stalled = 0;
@@ -230,6 +249,10 @@ export function summarizeRemediation(input: SummaryInput): {
   let ignoredButTasked = 0;
   const classified = input.classified ?? classifyEntries(input);
   for (const c of classified.values()) {
+    if (c.excluded) {
+      excludedCount += 1;
+      continue;
+    }
     if (c.ignored) {
       ignored += 1;
       if (c.ignored.noExpiry) ignoredNoExpiry += 1;
@@ -245,13 +268,19 @@ export function summarizeRemediation(input: SummaryInput): {
   }
   let fixedThisRun = 0;
   let ignoredGone = 0;
+  let excludedGone = 0;
   for (const fp of input.resolvedFingerprints) {
     const prevEntry = input.prev.findings[fp];
-    if (input.isIgnored(fp, prevEntry?.matchKey, prevEntry?.globKeys)) ignoredGone += 1;
+    // Excluded first: a finding that disappears from an excluded place is not "fixed" (ADR-0011). This looks
+    // at the keys the entry carried LAST run, not at today's config: a glob removed in the same run in which
+    // the file is deleted must not turn the finding into a fix.
+    if ((prevEntry?.excludeKeys ?? []).length > 0) excludedGone += 1;
+    else if (input.isIgnored(fp, prevEntry?.matchKey, prevEntry?.globKeys)) ignoredGone += 1;
     else fixedThisRun += 1;
   }
   const fixedTotal = (input.prev.totals?.fixedTotal ?? 0) + fixedThisRun;
   const ignoredGoneTotal = (input.prev.totals?.ignoredGoneTotal ?? 0) + ignoredGone;
+  const excludedGoneTotal = (input.prev.totals?.excludedGoneTotal ?? 0) + excludedGone;
   return {
     summary: {
       holes,
@@ -263,13 +292,16 @@ export function summarizeRemediation(input: SummaryInput): {
       fixedThisRun,
       fixedTotal,
       ignoredGoneTotal,
-      foundTotal: fixedTotal + ignoredGoneTotal + holes + ignored,
+      excluded: excludedCount,
+      excludedGoneTotal,
+      // Everything ever found: what was fixed, what went away accepted or excluded, and what is still here.
+      foundTotal: fixedTotal + ignoredGoneTotal + excludedGoneTotal + holes + ignored + excludedCount,
       uninspected: input.uninspected,
       ignoredByGlob,
       ignoredButTasked,
       globRulesExpiringSoon: input.globRulesExpiringSoon ?? 0,
       remediationFileLoaded: input.remediationFileLoaded,
     },
-    totals: { fixedTotal, ignoredGoneTotal },
+    totals: { fixedTotal, ignoredGoneTotal, excludedGoneTotal },
   };
 }

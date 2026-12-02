@@ -1,5 +1,6 @@
 // Single-file HTML report (SDD §7). No external resources (inline CSS, no CDN/fonts/scripts).
 import { priorityBand } from '../core/priority.js';
+import { isOpenHole } from '../core/diff.js';
 import { type ReportInput, STANDING_NOTES, sortForReport } from './model.js';
 
 function esc(s: string): string {
@@ -29,7 +30,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 `;
 
 export function renderHtml(input: ReportInput): string {
-  const shown = sortForReport(input.findings).filter((f) => f.diffState !== 'ignored');
+  const shown = sortForReport(input.findings).filter((f) => isOpenHole(f.diffState));
   const rows = shown
     .map(
       (f) =>
@@ -66,6 +67,7 @@ export function renderHtml(input: ReportInput): string {
 <li>New: ${input.counts.new}</li>
 <li>Continuing: ${input.counts.continuing}</li>
 <li>Ignored: ${input.counts.ignored}</li>
+<li>Excluded (exclude_paths): ${input.counts.excluded ?? 0}</li>
 <li>Resolved: ${input.counts.resolved}</li>
 </ul>
 <h2>Findings</h2>

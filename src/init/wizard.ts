@@ -113,6 +113,11 @@ function scannerLines(chosen: ScannerChoice[]): string {
 export type ProfileAnswers = Pick<InitAnswers, 'targetPath' | 'scanners' | 'issues'> & {
   /** `target.repo.url`: an https clone URL, or null for a local path (the default). */
   repoUrl?: string | null;
+  /**
+   * `target.exclude_paths` (ADR-0011), written as JSON (valid YAML, every string quoted by
+   * JSON.stringify). Omitted or empty => no line is written, so `secscan init` output is unchanged.
+   */
+  excludePaths?: ReadonlyArray<{ glob: string; reason: string }>;
 };
 
 /**
@@ -130,7 +135,7 @@ export function renderProfile(name: string, a: ProfileAnswers, actions = false):
         token_env: null
       aws: { role_arn_env: null, external_id_env: null }
       urls: []
-    scanners:
+${a.excludePaths !== undefined && a.excludePaths.length > 0 ? `      exclude_paths: ${JSON.stringify(a.excludePaths.map((e) => ({ glob: e.glob, reason: e.reason })))}\n` : ''}    scanners:
 ${scannerLines(actions && !a.scanners.includes('zizmor') ? [...a.scanners, 'zizmor'] : a.scanners)}
     allowlist: { hosts: [], allow_non_local: false, reason: null, expires: null }
     ai:

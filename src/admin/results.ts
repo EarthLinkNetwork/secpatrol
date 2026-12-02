@@ -28,6 +28,14 @@ export interface ResultFinding {
   firstSeen: string | null;
 }
 
+/** One exclude_paths glob with this run's counts (ADR-0011). `newCount` = first seen in the latest run. */
+export interface ResultExcludedPath {
+  glob: string;
+  reason: string;
+  total: number;
+  newCount: number;
+}
+
 export interface ResultsSummary {
   /** generatedAt of the report the numbers come from; null when there is none. */
   reportAt: string | null;
@@ -37,6 +45,12 @@ export interface ResultsSummary {
   new: number;
   existing: number;
   ignored: number;
+  /** Findings kept out of the open count by the project's exclude_paths (ADR-0011); not listed. */
+  excluded: number;
+  /** Per-glob counts of the exclude_paths. [] when nothing is excluded or the report predates it. */
+  excludedPaths: ResultExcludedPath[];
+  /** Notes of the latest report (ADR-0011): null when the report predates exclude_paths. */
+  excludedNotes: { overHalf: boolean; returned: number } | null;
   resolved: number;
   /** Findings in the report / findings read (at most DEFAULT_MAX_FINDINGS, §2.5). */
   total: number;
@@ -83,6 +97,7 @@ export function resultsFromDashboard(data: DashboardData, profile: string): Proj
       ignored += 1;
       continue;
     }
+    // 'excluded' is counted from the report's counts below (the row list may be capped).
     if (row.st !== 'new' && row.st !== 'continuing') continue;
     if (!isSeverity(row.sev)) continue;
     const mark: ScanMark = row.st === 'new' ? 'new' : 'existing';
@@ -107,6 +122,9 @@ export function resultsFromDashboard(data: DashboardData, profile: string): Proj
       new: newCount,
       existing: findings.length - newCount,
       ignored,
+      excluded: view?.counts?.excluded ?? 0,
+      excludedNotes: view?.excludedPathsSummary ? { overHalf: view.excludedPathsSummary.overHalf, returned: view.excludedPathsSummary.returned } : null,
+      excludedPaths: (view?.excludedPaths ?? []).map((r) => ({ glob: r.glob, reason: r.reason, total: r.total, newCount: r.newCount })),
       resolved: view?.counts?.resolved ?? 0,
       total: view?.findingsTotal ?? 0,
       shown: view?.findingsShown ?? 0,

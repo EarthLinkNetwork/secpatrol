@@ -6,8 +6,8 @@ export const CLIENT_JS = String.raw`(function () {
 var D = JSON.parse(document.getElementById('data').textContent);
 var app = document.getElementById('app');
 var SEVS = ['critical', 'high', 'medium', 'low', 'info'];
-var STATES = ['new', 'continuing', 'ignored'];
-var STATE_JA = { 'new': '新規', continuing: '継続', ignored: '受け入れ' };
+var STATES = ['new', 'continuing', 'ignored', 'excluded'];
+var STATE_JA = { 'new': '新規', continuing: '継続', ignored: '受け入れ', excluded: '外した置き場' };
 var CELL_JA = {
   ran: '回った', partial: '回った（一部の範囲を見られなかった）', skipped: '飛ばした', failed: '失敗した',
   disabled: '設定で止めている', 'not-implemented': 'この版に実装が無い', 'no-record': '記録が無い（報告の版が古い）', unreadable: '読めない'
@@ -122,13 +122,13 @@ guarded('見出し', function () {
       td(h.health ? tag(HEALTH_JA[h.health] || h.health, h.health === 'ok' ? 'ok' : 'bad') : '-'),
       td(h.progress ? (PROGRESS_JA[h.progress] || h.progress) : '-'),
       td(num(h.holes), 'num'), td(num(h.tasked), 'num'), td(num(h.untriaged), 'num'), td(num(h.stalled), 'num'),
-      td(num(h.ignored), 'num'), td(p.counts ? String(p.counts.ignored) : '-', 'num'),
+      td(num(h.ignored), 'num'), td(p.counts ? String(p.counts.ignored) : '-', 'num'), td(p.counts ? String(p.counts.excluded) : '-', 'num'),
       td(num(h.fixedTotal), 'num'), td(num(h.foundTotal), 'num'), td(p.counts ? String(p.counts['new']) : '-', 'num'),
       td(notes.length ? notes : '-')
     ]);
   });
   add(s, table(['profile', '最新の回', 'health', '状況', th('穴', 'num'), th('対応中', 'num'), th('未着手', 'num'), th('停滞', 'num'),
-    th('受け入れ（baseline）', 'num'), th('この回に見た受け入れ', 'num'), th('修正できた累計', 'num'), th('見つかった累計', 'num'), th('この回の新規', 'num'), '注意'], rows));
+    th('受け入れ（baseline）', 'num'), th('この回に見た受け入れ', 'num'), th('この回に外した置き場', 'num'), th('修正できた累計', 'num'), th('見つかった累計', 'num'), th('この回の新規', 'num'), '注意'], rows));
   D.profiles.forEach(function (p) {
     var hasCarried = !!(p.carried && p.carried.length);
     if (!p.reconcile && !hasCarried) return;
@@ -146,8 +146,8 @@ guarded('見出し', function () {
     }
     if (hasCarried) {
       add(d, el('p', 'muted', '引き継いだ指摘（報告 ' + p.reportAt + ' の時点・中身は前の回の報告にあります。題名・場所は baseline に無いので出せません）'));
-      add(d, table(['検査器', '範囲', '重大度', th('穴', 'num'), th('受け入れ', 'num'), th('task あり', 'num'), th('停滞', 'num')], p.carried.map(function (g) {
-        return tr([td(g.scanner), td(el('span', 'mono', g.scope || '-')), td(g.severity), td(String(g.holes), 'num'), td(String(g.ignored), 'num'), td(String(g.tasked), 'num'), td(String(g.stalled), 'num')]);
+      add(d, table(['検査器', '範囲', '重大度', th('穴', 'num'), th('受け入れ', 'num'), th('外した置き場', 'num'), th('task あり', 'num'), th('停滞', 'num')], p.carried.map(function (g) {
+        return tr([td(g.scanner), td(el('span', 'mono', g.scope || '-')), td(g.severity), td(String(g.holes), 'num'), td(String(g.ignored), 'num'), td(String(g.excluded || 0), 'num'), td(String(g.tasked), 'num'), td(String(g.stalled), 'num')]);
       })));
     }
     add(s, d);
@@ -268,6 +268,26 @@ guarded('検査器', function () {
   });
 });
 
+// ---- 4b. excluded paths (ADR-0011) ----
+guarded('外した置き場', function () {
+  var s = section('外した置き場（exclude_paths）');
+  add(s, el('p', 'muted', 'この置き場の指摘は「穴」の数にも通知にも入りません。「新しい」の列は、この回に初めて見えた指摘です（外した置き場でも見てください）。'));
+  D.profiles.forEach(function (p) {
+    if (!p.excludedPaths) { add(s, el('p', 'muted', p.name + ': この版の報告には無い（古い版の報告）。')); return; }
+    var sm = p.excludedPathsSummary;
+    if (sm && sm.overHalf) add(s, el('p', 'warn', p.name + ': 外した件数 ' + sm.excluded + ' が、repo を見る検査器の指摘 ' + sm.repoFindings + ' 件の半分を超えています。'));
+    if (sm && sm.returned > 0) add(s, el('p', 'warn', p.name + ': 外しを解いて穴に戻った件数 ' + sm.returned + '（「新しい」とは知らされていません）。'));
+    if (!p.excludedPaths.length) { add(s, el('p', 'muted', p.name + ': 外す置き場の設定はありません。')); return; }
+    add(s, el('h3', null, p.name));
+    add(s, table(['glob', '理由', th('件数', 'num'), th('新しい', 'num'), th('critical', 'num'), th('high', 'num'), th('medium', 'num'), th('low', 'num'), th('info', 'num'), '検査器ごと'], p.excludedPaths.map(function (r) {
+      var by = Object.keys(r.byScanner).sort().map(function (k) { return k + ' ' + r.byScanner[k]; }).join(', ');
+      return tr([td(el('span', 'mono', r.glob)), td(r.reason), td(String(r.total), 'num'), td(String(r.newCount), 'num'),
+        td(String(r.bySeverity.critical || 0), 'num'), td(String(r.bySeverity.high || 0), 'num'), td(String(r.bySeverity.medium || 0), 'num'),
+        td(String(r.bySeverity.low || 0), 'num'), td(String(r.bySeverity.info || 0), 'num'), td(by || '-')]);
+    })));
+  });
+});
+
 // ---- 5. findings ----
 guarded('指摘', function () {
   var s = section('指摘');
@@ -299,7 +319,7 @@ guarded('指摘', function () {
   function cellCount(c, st) {
     var t = fTask.sel.value;
     if (!t) return c[0];
-    if (st === 'ignored') return 0;
+    if (st === 'ignored' || st === 'excluded') return 0;
     if (t === 'has') return c[1];
     if (t === 'none') return c[0] - c[1];
     return c[2];
@@ -326,7 +346,7 @@ guarded('指摘', function () {
     if (fSev.sel.value && f.sev !== fSev.sel.value) return false;
     var t = fTask.sel.value;
     if (t) {
-      if (f.st === 'ignored') return false;
+      if (f.st === 'ignored' || f.st === 'excluded') return false;
       if (t === 'has' && !f.task) return false;
       if (t === 'none' && f.task) return false;
       if (t === 'stalled' && !(f.task && f.task.stalled)) return false;
@@ -429,7 +449,8 @@ guarded('受け入れ', function () {
     var m = MARK[r.mark];
     return tr([td(r.profile), td('#' + r.index, 'num'), td(r.kind), td(el('span', 'mono', r.ruleId || '-')), td(el('span', 'mono', r.target)), td(r.reason),
       td(el('span', 'mono', r.expires === null ? '-' : r.expires + (r.daysLeft !== null && r.daysLeft >= 0 ? '（あと ' + r.daysLeft + ' 日）' : ''))),
-      td(m[0] ? tag(m[0], m[1]) : ''), td(String(r.hits), 'num')]);
+      td(m[0] ? tag(m[0], m[1]) : ''),
+      td(r.hits === 0 && r.hitsExcluded > 0 ? [String(r.hits), el('div', 'muted', '0 件の理由: 置き場ごと外した指摘に ' + r.hitsExcluded + ' 件当たっていた（外す方が先）')] : String(r.hits), 'num')]);
   })));
 });
 

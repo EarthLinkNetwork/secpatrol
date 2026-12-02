@@ -357,6 +357,36 @@ headline also shows how many findings a pattern accepted, how many accepted find
 fix task, and how many pattern rules expire within 14 days. See `examples/ignore/` and ADR-0004
 Amendment 5.
 
+### Leaving out whole places (`exclude_paths`)
+
+Test fixtures, teaching targets and vendored code are weak on purpose or not yours to fix. List
+them in the profile of `secscan.yaml` instead of accepting each finding:
+
+```yaml
+profiles:
+  default:
+    target:
+      exclude_paths:
+        - glob: e2e-targets/*
+          reason: intentionally vulnerable targets used by the end-to-end tests
+        - glob: tests/fixtures/*
+          reason: fake secrets and sample tool output used as test data
+```
+
+- Write the first directory out, then `*` (any characters, `/` included; case-sensitive). `e2e-targets/*`
+  is fine; `*.ts`, `src*`, `*test*`, `*/x`, a leading `/` or `./`, `..`, `\` and a glob without `/` are
+  refused by `secscan validate`. Up to 50 rows; `reason` is required (one line, 200 characters).
+- Only scanners that read the repository (semgrep, gitleaks, trivy, checkov, zizmor, npm audit) are
+  affected. prowler, ZAP and nuclei findings are never excluded.
+- The list is read only from your own `secscan.yaml` (or the admin UI project), never from a file in
+  the scanned repository: whoever can push there must not be able to hide a finding.
+- Excluded findings stay in the baseline and in the report (`Excluded paths`: count, new count and
+  severity per glob, a glob with 0 findings included). They are not holes, send no notification and do
+  not set exit code 1. Removing a glob brings the findings back with their original first-seen date.
+  Look at the `New` column: a new finding in an excluded place is not announced anywhere else.
+
+If more than half of the repository scanners' findings are excluded, the report says so.
+
 ## Dashboard
 
 `secscan dashboard` writes **one static HTML file** that shows every profile in a store on one
@@ -661,6 +691,34 @@ stderr を含みうる）・秘密の値は入りません。詳細は各回の 
 受け入れた指摘も baseline に残るので、期限が切れると穴に戻ります。`history.md` の見出しには、型で受け入れた
 件数・修正の task があるのに受け入れた件数・14 日以内に期限が切れる型の規則の数も出ます。例は
 `examples/ignore/`、詳しくは ADR-0004 Amendment 5。
+
+### 置き場ごと外す（`exclude_paths`）
+
+試験用のデータ・脆弱性の教材・取り込んだ他者のコードは、わざと弱いか、自分では直さない物です。指摘を 1 件ずつ受け入れる代わりに、
+`secscan.yaml` の profile に置き場を書きます。
+
+```yaml
+profiles:
+  default:
+    target:
+      exclude_paths:
+        - glob: e2e-targets/*
+          reason: end-to-end 試験用のわざと弱い対象
+        - glob: tests/fixtures/*
+          reason: 試験データの偽の秘密と道具の出力例
+```
+
+- 最初のディレクトリは書き切り、あとは `*`（`/` を含む任意の文字・大文字小文字は区別）で書きます。`e2e-targets/*` は可。
+  `*.ts`・`src*`・`*test*`・`*/x`・頭の `/` や `./`・`..`・`\`・`/` の無い glob は `secscan validate` が断ります。50 行まで。
+  `reason` は必須（1 行・200 字まで）。
+- 当たるのは repo を読む検査器（semgrep・gitleaks・trivy・checkov・zizmor・npm audit）だけです。prowler・ZAP・nuclei の指摘は外しません。
+- 一覧は自分の `secscan.yaml`（か管理画面の project）からだけ読みます。検査される repo の中の file は読みません
+  （そこに push できる人が指摘を隠せてはいけないため）。
+- 外した指摘も baseline と報告に残ります（報告の `Excluded paths`: glob ごとの件数・新しい件数・重さ別の数。0 件の glob も出ます）。
+  穴にも通知にも入らず、exit code 1 にもなりません。glob を消すと、元の初見の日付のまま戻ります。
+  外した置き場の中の新しい指摘は、ほかでは知らされません。報告の `New` の列を見てください。
+
+外した件数が、repo を読む検査器の指摘の半分を超えると、報告がそう知らせます。
 
 ### 画面（dashboard）
 

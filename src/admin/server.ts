@@ -18,6 +18,7 @@ import {
   UI_PROFILE_PREFIX,
   sameSource,
   scopeFromScanners,
+  validateExcludePaths,
   validateProjectInput,
   type ProjectRecord,
   type ProjectSource,
@@ -111,7 +112,7 @@ export interface RouteContext {
 }
 
 export interface Route {
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PATCH';
   /** Path template (`/api/projects/:id`); also what the access log writes. A `:name` segment matches one segment. */
   path: string;
   auth: RouteAuth;
@@ -302,7 +303,7 @@ async function checkSource(app: AdminApp, raw: unknown): Promise<CheckedSource> 
 /** The project as the API shows it: the scan-target path is relative; the resolved path stays inside. */
 function projectView(p: ProjectRecord): Record<string, unknown> {
   const source = p.source.kind === 'path' ? { kind: 'path', path: p.source.path } : { kind: 'url', url: p.source.url };
-  return { id: p.id, description: p.description, source, components: p.components, scope: p.scope, scanners: p.scanners, createdAt: p.createdAt };
+  return { id: p.id, description: p.description, source, components: p.components, scope: p.scope, scanners: p.scanners, excludePaths: p.excludePaths ?? [], createdAt: p.createdAt };
 }
 
 async function handleDetect(ctx: RouteContext): Promise<void> {
@@ -380,6 +381,38 @@ async function handleCreateProject(ctx: RouteContext): Promise<void> {
   sendJson(ctx.res, 201, { id: r.project.id, run });
 }
 
+/**
+ * ADR-0011 決定 6: change the exclude_paths of an existing project (the usual order is: scan once, look
+ * at the fixtures' findings, then leave those places out). Same session, CSRF and origin checks as every
+ * write; the rows are checked by the same function as at creation; a project with a scan queued or
+ * running answers 409 (its run reads the YAML).
+ */
+async function handlePatchProject(ctx: RouteContext): Promise<void> {
+  const app = appOf(ctx);
+  const p = projectParam(ctx, app);
+  const body = await readJsonBody(ctx.req);
+  const rows = validateExcludePaths(body.excludePaths);
+  if (body.excludePaths === undefined || rows === null) {
+    sendJson(ctx.res, 400, { error: 'invalid_input', fields: ['excludePaths'] });
+    return;
+  }
+  // The 409 is a courtesy, not a lock: POST /runs does not go through this queue, so a run can still
+  // start right after the check. That is harmless: the YAML is replaced atomically and the CLI reads it
+  // once at start, so a run uses either the old or the new list, never a mix.
+  const r = await app.projects.setExcludePaths(p.id, rows, async () => {
+    const st = await app.launcher.status(p.id);
+    return st.state === 'queued' || st.state === 'running';
+  });
+  if (!r.ok) {
+    if (r.error === 'not_found') sendJson(ctx.res, 404, { error: 'not_found' });
+    else if (r.error === 'busy') sendJson(ctx.res, 409, { error: 'already_running' });
+    else sendJson(ctx.res, 500, { error: r.error });
+    return;
+  }
+  appendAudit(ctx.auth.stateDir, ctx.session!.userId, 'project.excludes_changed', p.id, ctx.auth.now());
+  sendJson(ctx.res, 200, { project: projectView(r.project) });
+}
+
 function projectParam(ctx: RouteContext, app: AdminApp): ProjectRecord {
   const p = app.projects.get(ctx.params.id ?? '');
   if (!p) throw new HttpError(404, 'not_found');
@@ -429,6 +462,7 @@ export const ROUTES: readonly Route[] = [
   { method: 'GET', path: '/api/projects', auth: 'session', handle: handleListProjects },
   { method: 'POST', path: '/api/projects', auth: 'session', handle: handleCreateProject },
   { method: 'GET', path: '/api/projects/:id', auth: 'session', handle: handleGetProject },
+  { method: 'PATCH', path: '/api/projects/:id', auth: 'session', handle: handlePatchProject },
   { method: 'GET', path: '/api/projects/:id/findings', auth: 'session', handle: handleGetFindings },
   { method: 'POST', path: '/api/projects/:id/runs', auth: 'session', handle: handleStartRun },
 ];

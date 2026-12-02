@@ -555,8 +555,9 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
     // ---- step 4: review, create with "run now".
     await page.locator('dl.kv').waitFor();
     const dts = await page.locator('dl.kv dt').allInnerTexts();
-    expect(dts).toEqual([t('projects.id'), t('admin.wiz.source'), t('projects.components'), t('admin.wiz.scope')]);
-    expect(await page.locator('dl.kv dd').allInnerTexts()).toEqual([PROJECT_ID, '.', expect.any(String), t('easy.plan.leaks')]);
+    // The last row is the places kept out of the open count (ADR-0011); the wizard sets none here.
+    expect(dts).toEqual([t('projects.id'), t('admin.wiz.source'), t('projects.components'), t('admin.wiz.scope'), t('admin.excl.title')]);
+    expect(await page.locator('dl.kv dd').allInnerTexts()).toEqual([PROJECT_ID, '.', expect.any(String), t('easy.plan.leaks'), '—']);
     await kept('.alert.info', 'admin.wiz.notCovered');
     await kept('label.toggle', 'wiz.runNow');
     expect(await page.locator('label.toggle input').isChecked()).toBe(true);
@@ -618,7 +619,15 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
     expect(seen.every((r) => r.mark === 'new')).toBe(true);
     // Removed on the project page.
     for (const sel of ['.tabs', '.filters', '.bulk', '.f-actions', 'ul.f-list input[type=checkbox]', '.f-head input[type=checkbox]', '.seg', 'details.group']) await removedSel(sel);
-    for (const k of ['project.dangerTitle', 'project.delete', 'common.save', 'common.discard', 'pstatus.title', 'project.tabClouds', 'project.tabEnvs']) await removedText(k, CONTROLS);
+    for (const k of ['project.dangerTitle', 'project.delete', 'common.discard', 'pstatus.title', 'project.tabClouds', 'project.tabEnvs']) await removedText(k, CONTROLS);
+    // The mock's save is the page-head bar that saves the whole edited project: gone. The card of the
+    // places kept out of the open count (ADR-0011 decision 6) has its own save button with the same text.
+    await removedText('common.save', 'main .page-head');
+    expect(await page.locator('main .card h2, main .card h3').allInnerTexts()).toContain(t('admin.excl.title'));
+    // As strong as before: the one button with the save text in main is the card's own.
+    const saves = page.locator('main button', { hasText: mt('common.save') });
+    expect(await saves.count()).toBe(1);
+    expect(await saves.locator('xpath=ancestor::section[contains(concat(" ", @class, " "), " card ")]//h2').innerText()).toBe(t('admin.excl.title'));
     await checkShell();
     await shot('project');
 

@@ -194,7 +194,7 @@ jobs:
           persist-credentials: false
       # `$/` loads the action from the workflow's own commit, not from this checkout; the checkout
       # above stays so the job's workspace looks like a normal repo build next to caller-sim's.
-      - uses: $/.github/actions/build
+      - uses: $/.github/actions/build  # nosemgrep: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag -- `$/` is the self-repository form (the workflow's own commit), not a tag
         with:
           # prowler-install (and any install-prowler scan) needs the sdist exceptions as wheels
           # built here, in a job with no secrets / id-token.
@@ -366,7 +366,7 @@ jobs:
           EOF
 
       - name: scan action smoke run (direct mode, no credentials)
-        uses: $/.github/actions/scan
+        uses: $/.github/actions/scan  # nosemgrep: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag -- `$/` is the self-repository form (the workflow's own commit), not a tag
         with:
           profile: ci-smoke
           config: ci-smoke.yaml
@@ -378,7 +378,7 @@ jobs:
       - name: guard probe — expect failure without target-token
         id: guard
         continue-on-error: true
-        uses: $/.github/actions/scan
+        uses: $/.github/actions/scan  # nosemgrep: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag -- `$/` is the self-repository form (the workflow's own commit), not a tag
         with:
           profile: ci-smoke
           config: ci-smoke.yaml
@@ -429,7 +429,7 @@ jobs:
           EOF
 
       - name: scan action with install-prowler (no scanner runs, install path only)
-        uses: $/.github/actions/scan
+        uses: $/.github/actions/scan  # nosemgrep: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag -- `$/` is the self-repository form (the workflow's own commit), not a tag
         with:
           profile: ci-smoke
           config: ci-smoke.yaml
@@ -519,7 +519,7 @@ jobs:
           EOF
 
       - name: scan run 1 (installs scanners, scans, seeds the baseline)
-        uses: $/.github/actions/scan
+        uses: $/.github/actions/scan  # nosemgrep: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag -- `$/` is the self-repository form (the workflow's own commit), not a tag
         with:
           profile: ci-live
           config: ci-live.yaml
@@ -541,7 +541,7 @@ jobs:
       # exercises the returning-run path: clone the state branch, read run 1's baseline,
       # commit + push the refreshed state on top of it.
       - name: scan run 2 (diffs against run 1's persisted baseline)
-        uses: $/.github/actions/scan
+        uses: $/.github/actions/scan  # nosemgrep: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag -- `$/` is the self-repository form (the workflow's own commit), not a tag
         with:
           profile: ci-live
           config: ci-live.yaml

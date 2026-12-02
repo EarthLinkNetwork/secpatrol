@@ -95,7 +95,7 @@ describe('validateProjectInput', () => {
   it('keeps clean values in a fixed order', () => {
     expect(validateProjectInput(good)).toEqual({
       ok: true,
-      value: { id: 'acme-shop', description: 'Shop', components: [{ name: 'web', path: 'web', languages: ['javascript', 'typescript'] }], scope: ['codeBugs', 'leaks'] },
+      value: { id: 'acme-shop', description: 'Shop', components: [{ name: 'web', path: 'web', languages: ['javascript', 'typescript'] }], scope: ['codeBugs', 'leaks'], excludePaths: [] },
     });
   });
 
@@ -113,7 +113,7 @@ describe('validateProjectInput', () => {
 });
 
 describe('ProjectStore', () => {
-  const input = { id: 'acme-shop', description: '', components: [{ name: 'web', path: '.', languages: ['javascript' as const] }], scope: ['leaks' as const] };
+  const input = { id: 'acme-shop', description: '', components: [{ name: 'web', path: '.', languages: ['javascript' as const] }], scope: ['leaks' as const], excludePaths: [] };
   const source: ProjectSource = { kind: 'path', path: '.', realPath: '/scan/target' };
 
   it('writes the record and a valid YAML (0600), and refuses the same id again', async () => {

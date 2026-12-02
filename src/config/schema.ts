@@ -83,13 +83,53 @@ const awsTarget = z.preprocess((val) => {
   return val;
 }, awsTargetShape);
 
+// ADR-0011: places whose findings are kept out of the open count (test fixtures, teaching
+// targets, vendored code). The shape of `glob` and `reason` is checked by the two functions below,
+// which the admin UI calls too, so the CLI and the UI refuse the same inputs.
+export const MAX_EXCLUDE_PATHS = 50;
+export const MAX_EXCLUDE_TEXT = 200;
+
+/** Why `glob` is not allowed as an exclude_paths glob, or null when it is. Never echoes the value. */
+export function excludeGlobProblem(glob: unknown): string | null {
+  if (typeof glob !== 'string' || glob === '') return 'glob must be a non-empty string';
+  if (glob.length > MAX_EXCLUDE_TEXT) return `glob is longer than ${MAX_EXCLUDE_TEXT} characters`;
+  if (/[\0\r\n\\]/.test(glob)) return 'glob must not contain a backslash, NUL or a line break';
+  if (glob.startsWith('/') || glob.startsWith('./')) return 'glob must not start with / or ./';
+  if (glob.split('/').includes('..')) return 'glob must not contain a .. segment';
+  const slash = glob.indexOf('/');
+  if (slash < 0) return 'glob must name a directory first: dir/* (a glob without / is not allowed)';
+  if (glob.slice(0, slash).includes('*')) return 'glob must not have * before the first / (the first directory is written out)';
+  return null;
+}
+
+/** Why `reason` is not allowed, or null. */
+export function excludeReasonProblem(reason: unknown): string | null {
+  if (typeof reason !== 'string' || reason.trim() === '') return 'reason is required';
+  if (reason.length > MAX_EXCLUDE_TEXT) return `reason is longer than ${MAX_EXCLUDE_TEXT} characters`;
+  if (/[\0\r\n]/.test(reason)) return 'reason must not contain NUL or a line break';
+  return null;
+}
+
+const excludePathSchema = z
+  .object({ glob: z.string(), reason: z.string() })
+  .strict()
+  .superRefine((v, ctx) => {
+    const g = excludeGlobProblem(v.glob);
+    if (g !== null) ctx.addIssue({ code: 'custom', message: g, path: ['glob'] });
+    const r = excludeReasonProblem(v.reason);
+    if (r !== null) ctx.addIssue({ code: 'custom', message: r, path: ['reason'] });
+  });
+
 const targetSchema = z
   .object({
     repo: repoTarget.prefault({}),
     aws: awsTarget.prefault({}),
     urls: z.array(z.string()).default([]),
+    exclude_paths: z.array(excludePathSchema).max(MAX_EXCLUDE_PATHS).default([]),
   })
   .strict();
+
+export type ExcludePath = z.infer<typeof excludePathSchema>;
 
 // ADR-0003: non-local allow requires allow_non_local + reason + future expires.
 const allowlistSchema = z
