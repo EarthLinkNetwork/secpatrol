@@ -164,7 +164,7 @@ runs:
       env:
         PROWLER_LOCK: ${{ inputs.prowler-lock }}
         SECSCAN_ARTIFACT: ${{ inputs.artifact-path }}
-      run: |
+      run: | # zizmor: ignore[github-env] -- only appends a fixed $RUNNER_TEMP path to GITHUB_PATH
         set -euo pipefail
         LOCK="${PROWLER_LOCK:-}"
         if [ -z "$LOCK" ]; then
@@ -216,7 +216,7 @@ runs:
         TRIVY_VERSION: '0.76.1'
         GITLEAKS_SHA256: 9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c
         TRIVY_SHA256: c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0
-      run: |
+      run: | # zizmor: ignore[github-env] -- only appends fixed $RUNNER_TEMP paths to GITHUB_PATH
         set -euo pipefail
         # semgrep 1.183.0 / zizmor 1.31.1 / checkov 3.4.1 + 全 transitive を sha256 固定で venv へ。
         LOCK="$GITHUB_ACTION_PATH/../../../docker/requirements.lock.txt"
@@ -262,7 +262,7 @@ runs:
         # 0.16.0 以上が必要 (それより古い版は -p を渡しても作業ディレクトリの project-config.json を要求し、
         # 呼び出し側の repo に設定ファイルが無いと VALIDATION_ERROR で落ちる)。
         DOTVAULT_INTEGRITY: sha512-llOmNr6aq1NW2qHY5BN8vobSIsPEL5rDfsmMoQN/wdDTvTFv3hJhG+zRuUId8qNA6K9IZj9K8HrNLNvhDIRQPQ==
-      run: |
+      run: | # zizmor: ignore[github-env] -- only appends a fixed $RUNNER_TEMP path to GITHUB_PATH
         set -euo pipefail
         # 依存を含む全 tarball の integrity は dotvault/package-lock.json に固定 (npm ci が検証する)。
         # --ignore-scripts: keytar 等の install script を走らせない (DOTVAULT_TOKEN 経路は keytar を読み込まない)。

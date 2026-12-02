@@ -25,6 +25,8 @@ jobs:
     runs-on: ${{ fromJSON(vars.SECPATROL_CI_RUNS_ON || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22.23.4'
@@ -188,7 +190,11 @@ jobs:
     runs-on: ${{ fromJSON(vars.SECPATROL_CI_RUNS_ON || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: ./.github/actions/build
+        with:
+          persist-credentials: false
+      # `$/` loads the action from the workflow's own commit, not from this checkout; the checkout
+      # above stays so the job's workspace looks like a normal repo build next to caller-sim's.
+      - uses: $/.github/actions/build
         with:
           # prowler-install (and any install-prowler scan) needs the sdist exceptions as wheels
           # built here, in a job with no secrets / id-token.
@@ -226,6 +232,7 @@ jobs:
       - name: checkout secpatrol into _action (stands in for the pinned @SHA action ref)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
           path: _action
       # A copy of the source tree with a marker in package.json. The
       # default build (no source-path) targets _action, so building the marked copy is
@@ -237,21 +244,21 @@ jobs:
           cp -a _action vendored-src
           node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('vendored-src/package.json','utf8'));p['x-secpatrol-ci']='source-path-override';fs.writeFileSync('vendored-src/package.json',JSON.stringify(p,null,2)+'\n');"
       - name: build from a consumer repo (source-path defaults to the action's own tree)
-        uses: ./_action/.github/actions/build
+        uses: ./_action/.github/actions/build # zizmor: ignore[self-repository] -- caller-sim loads the action from a runtime checkout on purpose
         with:
           # distinct from the `build` job's artifact so both can upload in one run.
           artifact-name: secscan-dist-caller
           # the install-prowler scan below needs the sdist wheels (built here, not in scan).
           prowler-wheels: 'true'
       - name: build with an explicit source-path override
-        uses: ./_action/.github/actions/build
+        uses: ./_action/.github/actions/build # zizmor: ignore[self-repository] -- caller-sim loads the action from a runtime checkout on purpose
         with:
           source-path: vendored-src
           artifact-name: secscan-dist-caller-override
       - name: guard probe — build must fail when source-path has no package.json
         id: build-guard
         continue-on-error: true
-        uses: ./_action/.github/actions/build
+        uses: ./_action/.github/actions/build # zizmor: ignore[self-repository] -- caller-sim loads the action from a runtime checkout on purpose
         with:
           source-path: does-not-exist
           artifact-name: secscan-dist-caller-guard
@@ -296,7 +303,7 @@ jobs:
                 hexstrike: { enabled: false }
           EOF
       - name: scan from a consumer repo (config from the consumer ws, locks from _action)
-        uses: ./_action/.github/actions/scan
+        uses: ./_action/.github/actions/scan # zizmor: ignore[self-repository] -- caller-sim loads the action from a runtime checkout on purpose
         with:
           profile: ci-smoke
           config: ci-smoke.yaml
@@ -326,6 +333,8 @@ jobs:
     runs-on: ${{ fromJSON(vars.SECPATROL_CI_RUNS_ON || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: secscan-dist
@@ -357,7 +366,7 @@ jobs:
           EOF
 
       - name: scan action smoke run (direct mode, no credentials)
-        uses: ./.github/actions/scan
+        uses: $/.github/actions/scan
         with:
           profile: ci-smoke
           config: ci-smoke.yaml
@@ -369,7 +378,7 @@ jobs:
       - name: guard probe — expect failure without target-token
         id: guard
         continue-on-error: true
-        uses: ./.github/actions/scan
+        uses: $/.github/actions/scan
         with:
           profile: ci-smoke
           config: ci-smoke.yaml
@@ -390,6 +399,8 @@ jobs:
     runs-on: ${{ fromJSON(vars.SECPATROL_CI_RUNS_ON || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: secscan-dist
@@ -418,7 +429,7 @@ jobs:
           EOF
 
       - name: scan action with install-prowler (no scanner runs, install path only)
-        uses: ./.github/actions/scan
+        uses: $/.github/actions/scan
         with:
           profile: ci-smoke
           config: ci-smoke.yaml
@@ -463,6 +474,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: secscan-dist
@@ -506,7 +519,7 @@ jobs:
           EOF
 
       - name: scan run 1 (installs scanners, scans, seeds the baseline)
-        uses: ./.github/actions/scan
+        uses: $/.github/actions/scan
         with:
           profile: ci-live
           config: ci-live.yaml
@@ -528,7 +541,7 @@ jobs:
       # exercises the returning-run path: clone the state branch, read run 1's baseline,
       # commit + push the refreshed state on top of it.
       - name: scan run 2 (diffs against run 1's persisted baseline)
-        uses: ./.github/actions/scan
+        uses: $/.github/actions/scan
         with:
           profile: ci-live
           config: ci-live.yaml

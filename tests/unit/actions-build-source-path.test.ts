@@ -91,7 +91,7 @@ describe('build action run script (executed under an npm shim)', () => {
         PATH: `${shimDir}:/usr/bin:/bin`,
         SOURCE_PATH: sourcePath,
         GITHUB_ACTION_PATH: join(ROOT, '.github', 'actions', 'build'),
-        GITHUB_ENV: githubEnv,
+        GITHUB_OUTPUT: githubEnv,
       },
     });
   }
@@ -121,8 +121,8 @@ describe('build action run script (executed under an npm shim)', () => {
     expect(build[0]).toBe(REAL_ROOT);
     expect(build.slice(1)).toEqual(['run', 'build']);
 
-    // The absolute resolved tree is handed to upload-artifact via GITHUB_ENV.
-    expect(readFileSync(githubEnv, 'utf8')).toBe(`SECSCAN_SOURCE=${REAL_ROOT}\n`);
+    // The absolute resolved tree is handed to upload-artifact via the step output.
+    expect(readFileSync(githubEnv, 'utf8')).toBe(`path=${REAL_ROOT}\n`);
   });
 
   it('a workspace-relative source-path overrides the default and roots the upload there', () => {
@@ -142,7 +142,7 @@ describe('build action run script (executed under an npm shim)', () => {
     expect(calls[0]![0]).toBe(realSrc);
     expect(calls[1]![0]).toBe(realSrc);
     // ...and the same location (absolutised) feeds the upload paths via SECSCAN_SOURCE.
-    expect(readFileSync(githubEnv, 'utf8')).toBe(`SECSCAN_SOURCE=${realSrc}\n`);
+    expect(readFileSync(githubEnv, 'utf8')).toBe(`path=${realSrc}\n`);
   });
 
   it('an absolute source-path is honoured as-is', () => {
@@ -156,10 +156,10 @@ describe('build action run script (executed under an npm shim)', () => {
     const calls = npmCalls();
     expect(calls).toHaveLength(2);
     expect(calls[0]![0]).toBe(realSrc);
-    expect(readFileSync(githubEnv, 'utf8')).toBe(`SECSCAN_SOURCE=${realSrc}\n`);
+    expect(readFileSync(githubEnv, 'utf8')).toBe(`path=${realSrc}\n`);
   });
 
-  it('fails fast with ::error:: when source-path has no package.json — no npm, no GITHUB_ENV write', () => {
+  it('fails fast with ::error:: when source-path has no package.json — no npm, no step output write', () => {
     const proc = runStep('no-such-dir');
     expect(proc.status).toBe(1);
     expect(proc.stdout).toContain("::error::source-path 'no-such-dir' has no package.json");

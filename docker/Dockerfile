@@ -98,6 +98,10 @@ RUN groupadd -g 10001 secscan \
  && mkdir -p /state /scan-out /trivy-cache \
  && chown -R 10001:10001 /state /scan-out /trivy-cache
 USER 10001:10001
+# One image serves several compose services (secscan runs once and exits; scheduler, dashboard and
+# admin stay up), so a single image-wide probe would mark the one-shot runs unhealthy. The admin
+# declares its own healthcheck in docker/compose.yaml instead (a compose healthcheck overrides this).
+HEALTHCHECK NONE
 
 ENV SECSCAN_STATE_DIR=/state
 WORKDIR /app

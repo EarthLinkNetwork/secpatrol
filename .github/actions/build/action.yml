@@ -49,6 +49,7 @@ runs:
       with:
         node-version: ${{ inputs.node-version }}
     - name: build secscan
+      id: src
       shell: bash
       env:
         SOURCE_PATH: ${{ inputs.source-path }}
@@ -64,9 +65,11 @@ runs:
           exit 1
         fi
         # 以降の upload-artifact は path を $GITHUB_WORKSPACE 基準で解決するため、
-        # 絶対パスに正規化して GITHUB_ENV 経由で渡す。
+        # 絶対パスに正規化して step の output で渡す (GITHUB_ENV に書くと後の全 step の環境を
+        # 書き換えられるので使わない・zizmor github-env)。改行を含む path は output を壊すので断る。
         SRC="$(cd "$SRC" && pwd)"
-        echo "SECSCAN_SOURCE=$SRC" >> "$GITHUB_ENV"
+        case "$SRC" in *$'\n'*|*$'\r'*) echo "::error::source-path must not contain a newline"; exit 1;; esac
+        echo "path=$SRC" >> "$GITHUB_OUTPUT"
         cd "$SRC"
         npm ci
         npm run build
@@ -78,6 +81,8 @@ runs:
     - name: build prowler sdist exceptions into wheels (no secrets, no id-token)
       if: ${{ inputs.prowler-wheels == 'true' }}
       shell: bash
+      env:
+        SECSCAN_SOURCE: ${{ steps.src.outputs.path }}
       run: |
         set -euo pipefail
         DOCKER="$SECSCAN_SOURCE/docker"
@@ -105,8 +110,8 @@ runs:
         # 3 つのパスの最小共通祖先が $SECSCAN_SOURCE なので、artifact の root には
         # dist/ + package.json + package-lock.json がそのまま載る (中身の契約は不変)。
         path: |
-          ${{ env.SECSCAN_SOURCE }}/dist
-          ${{ env.SECSCAN_SOURCE }}/package.json
-          ${{ env.SECSCAN_SOURCE }}/package-lock.json
-          ${{ env.SECSCAN_SOURCE }}/prowler-wheelhouse
+          ${{ steps.src.outputs.path }}/dist
+          ${{ steps.src.outputs.path }}/package.json
+          ${{ steps.src.outputs.path }}/package-lock.json
+          ${{ steps.src.outputs.path }}/prowler-wheelhouse
         if-no-files-found: error

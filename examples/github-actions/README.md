@@ -38,7 +38,7 @@ assert）→ scan までを通します。
 
 **`@<SHA>` は必ず secpatrol の release commit の 40 桁 SHA に固定**してください（ADR-0002。`@v1` などの
 tag/branch 参照は不可）。pin した版と build/scan の `node-version` は一致させます。例ファイルの
-`REPLACE_WITH_RELEASE_SHA` / `REPLACE_WITH_OWNER` / `REPLACE_WITH_TARGET_REPO` は実値に置き換えてください。
+`REPLACE_WITH_OWNER` / `REPLACE_WITH_TARGET_REPO` は実値に置き換えてください。 action の `@<SHA>` は 2026-12-02 の公開の main を 40 桁で固定してあります。新しい版を使う時は `git ls-remote https://github.com/EarthLinkNetwork/secpatrol.git main` の SHA に替えてください (tag や branch の名前では固定にならず、semgrep の github-actions-mutable-action-tag が指摘します)。
 
 外部から呼ぶときも **config は呼び出し側 repo に置き**、`config:` に workspace 相対パスで渡します
 （例の `.secpatrol/secscan.yaml`）。用途別に 2 つの設定例を同梱しています。

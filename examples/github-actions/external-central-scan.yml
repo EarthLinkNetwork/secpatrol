@@ -35,7 +35,7 @@ jobs:
       contents: read
     steps:
       # 自 repo の checkout は不要: build は action 自身の source を build する。
-      - uses: EarthLinkNetwork/secpatrol/.github/actions/build@REPLACE_WITH_RELEASE_SHA
+      - uses: EarthLinkNetwork/secpatrol/.github/actions/build@a0052298115e005239b75621f7e8a5a44770efd5 # public main 2026-12-02 (git ls-remote https://github.com/EarthLinkNetwork/secpatrol.git main で最新に替える)
   scan:
     needs: build
     # build job と同じ runner label・同じ Node 版で動かすこと。
@@ -52,7 +52,7 @@ jobs:
         with:
           name: secscan-dist
           path: ${{ runner.temp }}/secscan-dist
-      - uses: EarthLinkNetwork/secpatrol/.github/actions/scan@REPLACE_WITH_RELEASE_SHA
+      - uses: EarthLinkNetwork/secpatrol/.github/actions/scan@a0052298115e005239b75621f7e8a5a44770efd5 # public main 2026-12-02 (git ls-remote https://github.com/EarthLinkNetwork/secpatrol.git main で最新に替える)
         with:
           profile: central-target
           # config は呼び出し側 (中央の reports repo) workspace からの相対パス。

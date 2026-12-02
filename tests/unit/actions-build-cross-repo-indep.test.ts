@@ -66,7 +66,7 @@ describe('build action cross-repo contract (static)', () => {
     expect(buildRunStep!.run).toContain('GITHUB_ACTION_PATH');
   });
 
-  it('roots every upload-artifact path at env.SECSCAN_SOURCE and keeps the 3-file contract (+ the optional prowler wheelhouse)', () => {
+  it('roots every upload-artifact path at steps.src.outputs.path and keeps the 3-file contract (+ the optional prowler wheelhouse)', () => {
     const upload = buildAction.runs.steps.find((s) => s.uses?.startsWith('actions/upload-artifact@'));
     expect(upload).toBeDefined();
     const paths = (upload!.with!.path as string)
@@ -76,7 +76,7 @@ describe('build action cross-repo contract (static)', () => {
     expect(paths).toHaveLength(4);
     for (const p of paths) {
       // A bare relative path here would silently fall back to the consumer workspace.
-      expect(p.startsWith('${{ env.SECSCAN_SOURCE }}/')).toBe(true);
+      expect(p.startsWith('${{ steps.src.outputs.path }}/')).toBe(true);
     }
     const basenames = paths.map((p) => p.split('/').pop()).sort();
     // prowler-wheelhouse only exists when built with prowler-wheels: 'true'.
@@ -155,7 +155,7 @@ describe('build run script under the GitHub _actions layout (behavioral)', () =>
           PATH: `${join(base, 'bin')}:/usr/bin:/bin`,
           SOURCE_PATH: sourcePath,
           GITHUB_ACTION_PATH: actionPath,
-          GITHUB_ENV: githubEnv,
+          GITHUB_OUTPUT: githubEnv,
         },
       },
     );
@@ -183,7 +183,7 @@ describe('build run script under the GitHub _actions layout (behavioral)', () =>
       expect(c.cwd).not.toBe(realpathSync(consumerWs));
     }
     // upload-artifact consumes SECSCAN_SOURCE: it must be the absolute action repo root.
-    expect(readFileSync(githubEnv, 'utf8')).toBe(`SECSCAN_SOURCE=${realActionRoot}\n`);
+    expect(readFileSync(githubEnv, 'utf8')).toBe(`path=${realActionRoot}\n`);
   });
 
   it('override: a workspace-relative source-path wins over the action-tree default', () => {
@@ -198,10 +198,10 @@ describe('build run script under the GitHub _actions layout (behavioral)', () =>
     // Both the action root and the override dir have a package.json, so only the npm cwd
     // distinguishes "override honoured" from "override silently dropped".
     for (const c of calls) expect(c.cwd).toBe(realVendored);
-    expect(readFileSync(githubEnv, 'utf8')).toBe(`SECSCAN_SOURCE=${realVendored}\n`);
+    expect(readFileSync(githubEnv, 'utf8')).toBe(`path=${realVendored}\n`);
   });
 
-  it('guard: a source-path without package.json fails before npm and before GITHUB_ENV', () => {
+  it('guard: a source-path without package.json fails before npm and before the step output', () => {
     const proc = runStep('definitely/missing');
     expect(proc.status).not.toBe(0);
     expect(proc.stdout).toContain('::error::');

@@ -332,7 +332,7 @@ describe('build action: prowler sdist wheels are built in the build job', () => 
 
   it('ships the wheelhouse in the artifact and pins Python like the scan action', () => {
     const upload = buildAction.runs.steps.find((s) => s.uses?.startsWith('actions/upload-artifact@'))!;
-    expect(String(upload.with!.path)).toContain('${{ env.SECSCAN_SOURCE }}/prowler-wheelhouse');
+    expect(String(upload.with!.path)).toContain('${{ steps.src.outputs.path }}/prowler-wheelhouse');
     expect(buildAction.inputs['python-version']?.default).toBe(scanAction.inputs['python-version']?.default);
     const setup = findStep(buildAction, 'set up pinned Python for the prowler sdist wheels');
     expect(setup.uses).toMatch(/^actions\/setup-python@[0-9a-f]{40}$/);
@@ -395,15 +395,15 @@ describe('build action artifact contract', () => {
       .split('\n')
       .map((l) => l.trim())
       .filter((l) => l !== '');
-    // Paths are rooted at the resolved source tree (env.SECSCAN_SOURCE) so the action
+    // Paths are rooted at the resolved source tree (steps.src.outputs.path) so the action
     // works when invoked from another repo. What the artifact contract
     // pins is the *contents*: the least-common-ancestor of these three paths is
-    // SECSCAN_SOURCE, so the artifact root still holds exactly dist/ + package.json +
+    // steps.src.outputs.path, so the artifact root still holds exactly dist/ + package.json +
     // package-lock.json. Assert on the basenames to keep that contract Node-location-agnostic.
     const basenames = paths.map((p) => p.split('/').pop());
     expect(basenames.sort()).toEqual(['dist', 'package-lock.json', 'package.json', 'prowler-wheelhouse']);
     for (const p of paths) {
-      expect(p).toContain('${{ env.SECSCAN_SOURCE }}/');
+      expect(p).toContain('${{ steps.src.outputs.path }}/');
     }
     expect(upload!.with!['if-no-files-found']).toBe('error');
   });
@@ -434,7 +434,9 @@ describe('ADR-0002: every third-party `uses:` is pinned to a full commit SHA', (
     const uses = collectUses(relPath);
     expect(uses.length).toBeGreaterThan(0);
     for (const u of uses) {
-      if (u.startsWith('./')) continue; // local composite actions are pinned by the checkout SHA
+      // local composite actions are pinned by the checkout SHA; `$/` is GitHub's self-repository form
+      // of the same thing (resolved at the workflow's own commit, which zizmor also treats as pinned).
+      if (u.startsWith('./') || u.startsWith('$/')) continue;
       expect(u, `unpinned action reference: ${u}`).toMatch(/@[0-9a-f]{40}$/);
     }
   });
