@@ -1396,6 +1396,6 @@
   "excl.saved": "Zapisano. Następny skan użyje nowych miejsc.",
   "excl.busy": "Skan czeka w kolejce lub trwa. Zapisz ponownie, gdy się zakończy.",
   "results.excluded": "Niewliczone wykrycia w pominiętych miejscach: {n}.",
-  "results.excludedOverHalf": "Ponad połowa wykryć ze skanerów repozytorium znajduje się w pominiętych miejscach. Sprawdź miejsca.",
+  "results.excludedOverHalf": "{n} z {total} wykryć ze skanerów repozytorium znajduje się w pominiętych miejscach. Jeśli celowo pominięto podatny kod, na przykład cele testowe, wszystko jest w porządku. Jeśli nie, sprawdź miejsca.",
   "results.excludedReturned": "Wykrycia ponownie wliczone, bo ich miejsce nie jest już pominięte: {n}."
 }

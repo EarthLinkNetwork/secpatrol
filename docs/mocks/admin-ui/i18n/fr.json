@@ -1396,6 +1396,6 @@
   "excl.saved": "Enregistré. La prochaine analyse utilise les nouveaux emplacements.",
   "excl.busy": "Une analyse est en file d’attente ou en cours. Enregistrez à nouveau quand elle est terminée.",
   "results.excluded": "{n} constat(s) dans les emplacements exclus ne sont pas comptés.",
-  "results.excludedOverHalf": "Plus de la moitié des constats des scanners du dépôt se trouvent dans des emplacements exclus. Vérifiez les emplacements.",
+  "results.excludedOverHalf": "{n} des {total} constats des scanners du dépôt se trouvent dans des emplacements exclus. Si vous avez exclu du code volontairement vulnérable, comme des cibles de test, c'est normal. Sinon, vérifiez les emplacements.",
   "results.excludedReturned": "{n} constat(s) sont de nouveau comptés, car leur emplacement n’est plus exclu."
 }

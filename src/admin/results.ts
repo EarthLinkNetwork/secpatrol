@@ -58,7 +58,7 @@ export interface ResultsSummary {
   /** Per-glob counts of the exclude_paths. [] when nothing is excluded or the report predates it. */
   excludedPaths: ResultExcludedPath[];
   /** Notes of the latest report (ADR-0011): null when the report predates exclude_paths. */
-  excludedNotes: { overHalf: boolean; returned: number } | null;
+  excludedNotes: { overHalf: boolean; returned: number; excluded: number; repoFindings: number } | null;
   resolved: number;
   /** Findings in the report / findings read (at most DEFAULT_MAX_FINDINGS, §2.5). */
   total: number;
@@ -248,7 +248,7 @@ export function resultsFromDashboard(data: DashboardData, profile: string): Proj
       existing: findings.length - newCount,
       ignored,
       excluded: view?.counts?.excluded ?? 0,
-      excludedNotes: view?.excludedPathsSummary ? { overHalf: view.excludedPathsSummary.overHalf, returned: view.excludedPathsSummary.returned } : null,
+      excludedNotes: view?.excludedPathsSummary ? { overHalf: view.excludedPathsSummary.overHalf, returned: view.excludedPathsSummary.returned, excluded: view.excludedPathsSummary.excluded, repoFindings: view.excludedPathsSummary.repoFindings } : null,
       excludedPaths: (view?.excludedPaths ?? []).map((r) => ({ glob: r.glob, reason: r.reason, total: r.total, newCount: r.newCount })),
       resolved: view?.counts?.resolved ?? 0,
       total: view?.findingsTotal ?? 0,

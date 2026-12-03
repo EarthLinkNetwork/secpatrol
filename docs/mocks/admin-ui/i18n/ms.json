@@ -1396,6 +1396,6 @@
   "excl.saved": "Disimpan. Imbasan seterusnya menggunakan tempat baharu.",
   "excl.busy": "Imbasan sedang menunggu atau berjalan. Simpan semula selepas ia tamat.",
   "results.excluded": "{n} penemuan di tempat yang dikecualikan tidak dikira.",
-  "results.excludedOverHalf": "Lebih separuh penemuan daripada pengimbas repositori berada di tempat yang dikecualikan. Semak tempat tersebut.",
+  "results.excludedOverHalf": "{n} daripada {total} penemuan pengimbas repositori berada di tempat yang dikecualikan. Jika anda mengecualikan kod yang sengaja dibuat lemah, seperti sasaran ujian, ini tidak mengapa. Jika tidak, semak tempat tersebut.",
   "results.excludedReturned": "{n} penemuan kembali dikira kerana tempatnya tidak lagi dikecualikan."
 }

@@ -1396,6 +1396,6 @@
   "excl.saved": "Guardado. A próxima análise utiliza os novos locais.",
   "excl.busy": "Há uma análise em fila ou em curso. Guarde novamente quando terminar.",
   "results.excluded": "{n} resultado(s) nos locais excluídos não são contados.",
-  "results.excludedOverHalf": "Mais de metade dos resultados dos analisadores do repositório está em locais excluídos. Verifique os locais.",
+  "results.excludedOverHalf": "{n} dos {total} resultados dos analisadores do repositório estão em locais excluídos. Se excluiu de propósito código vulnerável, como alvos de teste, está tudo bem. Caso contrário, verifique os locais.",
   "results.excludedReturned": "{n} resultado(s) voltaram à contagem porque o seu local já não está excluído."
 }

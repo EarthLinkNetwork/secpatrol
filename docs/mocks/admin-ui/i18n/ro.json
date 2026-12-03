@@ -1396,6 +1396,6 @@
   "excl.saved": "Salvat. Următoarea scanare folosește locurile noi.",
   "excl.busy": "O scanare este în coadă sau rulează. Salvați din nou după ce se termină.",
   "results.excluded": "{n} constatare(i) din locurile excluse nu sunt numărate.",
-  "results.excludedOverHalf": "Mai mult de jumătate din constatările scanerelor de depozit sunt în locuri excluse. Verificați locurile.",
+  "results.excludedOverHalf": "{n} din cele {total} constatări ale scanerelor de depozit sunt în locuri excluse. Dacă ați exclus intenționat cod vulnerabil, cum ar fi ținte de test, este în regulă. Dacă nu, verificați locurile.",
   "results.excludedReturned": "{n} constatare(i) au revenit în numărătoare deoarece locul lor nu mai este exclus."
 }

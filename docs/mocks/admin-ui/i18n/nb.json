@@ -1396,6 +1396,6 @@
   "excl.saved": "Lagret. Neste skanning bruker de nye stedene.",
   "excl.busy": "En skanning står i kø eller kjører. Lagre igjen når den er ferdig.",
   "results.excluded": "{n} funn på de utelatte stedene telles ikke.",
-  "results.excludedOverHalf": "Mer enn halvparten av funnene fra repository-skannerne ligger på utelatte steder. Kontroller stedene.",
+  "results.excludedOverHalf": "{n} av {total} funn fra repository-skannerne ligger på utelatte steder. Hvis du har utelatt kode som er sårbar med vilje, som testmål, er dette i orden. Hvis ikke, kontroller stedene.",
   "results.excludedReturned": "{n} funn telles igjen fordi stedet deres ikke lenger er utelatt."
 }

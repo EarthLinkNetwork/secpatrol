@@ -169,7 +169,7 @@
   "admin.results.problem.index_unreadable": "The run record of the last scan could not be read.",
   "excl.save": "Save",
   "excl.saved": "Saved. The next scan uses the new places.",
-  "results.excludedOverHalf": "More than half of the findings from the repository scanners are in left-out places. Check the places.",
+  "results.excludedOverHalf": "{n} of the {total} findings from the repository scanners are in left-out places. If you left out code that is weak on purpose, such as test targets, this is fine. If not, check the places.",
   "results.excludedReturned": "{n} finding(s) came back into the count because their place is no longer left out.",
   "excl.title": "Places left out",
   "excl.help": "Findings in these places are not counted as open and send no notice, but they are still listed with their counts in the report. Use it for test fixtures, teaching targets and vendored code.",

@@ -1396,6 +1396,6 @@
   "excl.saved": "Saved. The next scan uses the new places.",
   "excl.busy": "A scan is queued or running. Save again after it ends.",
   "results.excluded": "{n} finding(s) in the left-out places are not counted.",
-  "results.excludedOverHalf": "More than half of the findings from the repository scanners are in left-out places. Check the places.",
+  "results.excludedOverHalf": "{n} of the {total} findings from the repository scanners are in left-out places. If you left out code that is weak on purpose, such as test targets, this is fine. If not, check the places.",
   "results.excludedReturned": "{n} finding(s) came back into the count because their place is no longer left out."
 }

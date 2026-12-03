@@ -1396,6 +1396,6 @@
   "excl.saved": "Guardado. El próximo análisis usa los lugares nuevos.",
   "excl.busy": "Hay un análisis en cola o en curso. Vuelva a guardar cuando termine.",
   "results.excluded": "{n} hallazgo(s) en los lugares excluidos no se cuentan.",
-  "results.excludedOverHalf": "Más de la mitad de los hallazgos de los escáneres del repositorio están en lugares excluidos. Revise los lugares.",
+  "results.excludedOverHalf": "{n} de los {total} hallazgos de los escáneres del repositorio están en lugares excluidos. Si excluyó código vulnerable a propósito, como objetivos de prueba, está bien. Si no, revise los lugares.",
   "results.excludedReturned": "{n} hallazgo(s) vuelven al recuento porque su lugar ya no está excluido."
 }

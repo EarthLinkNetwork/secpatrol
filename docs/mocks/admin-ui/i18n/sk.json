@@ -1396,6 +1396,6 @@
   "excl.saved": "Uložené. Ďalšia kontrola použije nové miesta.",
   "excl.busy": "Kontrola čaká v rade alebo beží. Uložte znova, keď skončí.",
   "results.excluded": "{n} nález(ov) na vynechaných miestach sa nepočíta.",
-  "results.excludedOverHalf": "Viac ako polovica nálezov zo skenerov repozitára je na vynechaných miestach. Skontrolujte miesta.",
+  "results.excludedOverHalf": "{n} z {total} nálezov zo skenerov repozitára je na vynechaných miestach. Ak ste vynechali zámerne zraniteľný kód, napríklad testovacie ciele, je to v poriadku. Ak nie, skontrolujte miesta.",
   "results.excludedReturned": "{n} nález(ov) sa vrátilo do počtu, pretože ich miesto už nie je vynechané."
 }

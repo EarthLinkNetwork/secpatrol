@@ -1396,6 +1396,6 @@
   "excl.saved": "Đã lưu. Lần quét tiếp theo dùng các vị trí mới.",
   "excl.busy": "Có lần quét đang chờ hoặc đang chạy. Hãy lưu lại sau khi nó kết thúc.",
   "results.excluded": "{n} phát hiện ở các vị trí bị loại trừ không được tính.",
-  "results.excludedOverHalf": "Hơn một nửa số phát hiện từ các trình quét kho mã nằm ở vị trí bị loại trừ. Hãy kiểm tra các vị trí.",
+  "results.excludedOverHalf": "{n} trong số {total} phát hiện từ các trình quét kho mã nằm ở vị trí bị loại trừ. Nếu bạn cố ý loại trừ mã có lỗ hổng, chẳng hạn như mục tiêu kiểm thử, thì không sao. Nếu không, hãy kiểm tra các vị trí.",
   "results.excludedReturned": "{n} phát hiện đã được tính lại vì vị trí của chúng không còn bị loại trừ."
 }

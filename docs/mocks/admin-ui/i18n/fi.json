@@ -1396,6 +1396,6 @@
   "excl.saved": "Tallennettu. Seuraava tarkistus käyttää uusia paikkoja.",
   "excl.busy": "Tarkistus on jonossa tai käynnissä. Tallenna uudelleen, kun se on päättynyt.",
   "results.excluded": "Pois jätettyjen paikkojen {n} löydöstä ei lasketa.",
-  "results.excludedOverHalf": "Yli puolet tietovaraston skannerien löydöksistä on pois jätetyissä paikoissa. Tarkista paikat.",
+  "results.excludedOverHalf": "{n}/{total} tietovaraston skannerien löydöksestä on pois jätetyissä paikoissa. Jos jätit pois tarkoituksella haavoittuvaa koodia, kuten testikohteita, tämä on kunnossa. Muussa tapauksessa tarkista paikat.",
   "results.excludedReturned": "{n} löydöstä palasi laskentaan, koska niiden paikkaa ei enää jätetä pois."
 }

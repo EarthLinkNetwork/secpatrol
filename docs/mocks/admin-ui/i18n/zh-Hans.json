@@ -1396,6 +1396,6 @@
   "excl.saved": "已保存。下次扫描将使用新的位置。",
   "excl.busy": "有扫描正在排队或运行。请在其结束后再保存。",
   "results.excluded": "排除位置中的 {n} 个发现项未计入。",
-  "results.excludedOverHalf": "代码仓库扫描器的发现项中有一半以上位于排除的位置。请检查这些位置。",
+  "results.excludedOverHalf": "代码仓库扫描器的 {total} 个发现项中有 {n} 个位于排除的位置。如果您排除的是故意留有漏洞的代码（例如测试目标），则没有问题。否则，请检查这些位置。",
   "results.excludedReturned": "有 {n} 个发现项因其位置不再被排除而重新计入。"
 }

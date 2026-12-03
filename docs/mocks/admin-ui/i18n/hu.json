@@ -1396,6 +1396,6 @@
   "excl.saved": "Mentve. A következő vizsgálat az új helyeket használja.",
   "excl.busy": "Egy vizsgálat sorban áll vagy fut. Mentsen újra, ha befejeződött.",
   "results.excluded": "A kihagyott helyeken lévő {n} találat nincs beszámítva.",
-  "results.excludedOverHalf": "A tároló-szkennerek találatainak több mint fele kihagyott helyeken van. Ellenőrizze a helyeket.",
+  "results.excludedOverHalf": "A tároló-szkennerek {total} találatából {n} kihagyott helyeken van. Ha szándékosan sebezhető kódot hagyott ki, például tesztcélokat, ez rendben van. Ha nem, ellenőrizze a helyeket.",
   "results.excludedReturned": "{n} találat visszakerült a számlálásba, mert a helye már nincs kihagyva."
 }

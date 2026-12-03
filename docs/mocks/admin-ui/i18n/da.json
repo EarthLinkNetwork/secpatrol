@@ -1396,6 +1396,6 @@
   "excl.saved": "Gemt. Den næste scanning bruger de nye steder.",
   "excl.busy": "En scanning er i kø eller kører. Gem igen, når den er færdig.",
   "results.excluded": "{n} fund på de udeladte steder tælles ikke med.",
-  "results.excludedOverHalf": "Mere end halvdelen af fundene fra repository-scannerne ligger på udeladte steder. Kontrollér stederne.",
+  "results.excludedOverHalf": "{n} af de {total} fund fra repository-scannerne ligger på udeladte steder. Hvis du har udeladt kode, der er svag med vilje, som testmål, er det i orden. Hvis ikke, så kontrollér stederne.",
   "results.excludedReturned": "{n} fund tælles med igen, fordi deres sted ikke længere er udeladt."
 }

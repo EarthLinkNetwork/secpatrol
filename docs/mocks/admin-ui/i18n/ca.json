@@ -1396,6 +1396,6 @@
   "excl.saved": "Desat. La propera anàlisi fa servir els llocs nous.",
   "excl.busy": "Hi ha una anàlisi a la cua o en curs. Torneu a desar quan acabi.",
   "results.excluded": "{n} troballa(es) als llocs exclosos no es compten.",
-  "results.excludedOverHalf": "Més de la meitat de les troballes dels analitzadors del repositori són en llocs exclosos. Reviseu els llocs.",
+  "results.excludedOverHalf": "{n} de les {total} troballes dels analitzadors del repositori són en llocs exclosos. Si heu exclòs codi feble a propòsit, com ara objectius de prova, és correcte. Si no, reviseu els llocs.",
   "results.excludedReturned": "{n} troballa(es) tornen al recompte perquè el seu lloc ja no està exclòs."
 }

@@ -1396,6 +1396,6 @@
   "excl.saved": "Sparat. Nästa skanning använder de nya platserna.",
   "excl.busy": "En skanning står i kö eller körs. Spara igen när den är klar.",
   "results.excluded": "{n} fynd på de undantagna platserna räknas inte.",
-  "results.excludedOverHalf": "Mer än hälften av fynden från repository-skannrarna finns på undantagna platser. Kontrollera platserna.",
+  "results.excludedOverHalf": "{n} av {total} fynd från repository-skannrarna finns på undantagna platser. Om du har undantagit kod som är sårbar med avsikt, till exempel testmål, är det i sin ordning. Om inte, kontrollera platserna.",
   "results.excludedReturned": "{n} fynd räknas igen eftersom deras plats inte längre är undantagen."
 }

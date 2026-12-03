@@ -1398,7 +1398,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "تم الحفظ. سيستخدم الفحص التالي الأماكن الجديدة.",
   "excl.busy": "هناك فحص في الانتظار أو قيد التشغيل. احفظ مرة أخرى بعد انتهائه.",
   "results.excluded": "لا تُحسب {n} نتيجة/نتائج في الأماكن المستبعدة.",
-  "results.excludedOverHalf": "أكثر من نصف نتائج ماسحات المستودع موجودة في أماكن مستبعدة. راجع الأماكن.",
+  "results.excludedOverHalf": "{n} من أصل {total} من نتائج ماسحات المستودع موجودة في أماكن مستبعدة. إذا استبعدت شيفرة ضعيفة عن قصد، مثل أهداف الاختبار، فلا بأس بذلك. وإلا فراجع الأماكن.",
   "results.excludedReturned": "عادت {n} نتيجة/نتائج إلى العدّ لأن مكانها لم يعد مستبعدًا."
  },
  "bg": {
@@ -2799,7 +2799,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Запазено. Следващото сканиране използва новите места.",
   "excl.busy": "Има сканиране в опашката или в ход. Запазете отново, след като приключи.",
   "results.excluded": "{n} находка(и) в изключените места не се броят.",
-  "results.excludedOverHalf": "Повече от половината находки от скенерите на хранилището са в изключени места. Проверете местата.",
+  "results.excludedOverHalf": "{n} от {total} находки от скенерите на хранилището са в изключени места. Ако сте изключили код, който е уязвим нарочно, например тестови цели, това е наред. Ако не, проверете местата.",
   "results.excludedReturned": "{n} находка(и) отново се броят, защото мястото им вече не е изключено."
  },
  "bn": {
@@ -4200,7 +4200,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "সংরক্ষিত হয়েছে। পরের স্ক্যান নতুন জায়গাগুলো ব্যবহার করবে।",
   "excl.busy": "একটি স্ক্যান অপেক্ষায় বা চলছে। শেষ হলে আবার সংরক্ষণ করুন।",
   "results.excluded": "বাদ দেওয়া জায়গার {n}টি ফলাফল গণনা করা হয়নি।",
-  "results.excludedOverHalf": "রিপোজিটরি স্ক্যানারগুলোর অর্ধেকের বেশি ফলাফল বাদ দেওয়া জায়গায় আছে। জায়গাগুলো যাচাই করুন।",
+  "results.excludedOverHalf": "রিপোজিটরি স্ক্যানারগুলোর {total}টি ফলাফলের মধ্যে {n}টি বাদ দেওয়া জায়গায় আছে। আপনি যদি ইচ্ছাকৃতভাবে দুর্বল কোড, যেমন পরীক্ষার লক্ষ্য, বাদ দিয়ে থাকেন, তাহলে এটি ঠিক আছে। না হলে জায়গাগুলো যাচাই করুন।",
   "results.excludedReturned": "{n}টি ফলাফল আবার গণনায় ফিরেছে, কারণ তাদের জায়গা আর বাদ দেওয়া নেই।"
  },
  "ca": {
@@ -5601,7 +5601,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Desat. La propera anàlisi fa servir els llocs nous.",
   "excl.busy": "Hi ha una anàlisi a la cua o en curs. Torneu a desar quan acabi.",
   "results.excluded": "{n} troballa(es) als llocs exclosos no es compten.",
-  "results.excludedOverHalf": "Més de la meitat de les troballes dels analitzadors del repositori són en llocs exclosos. Reviseu els llocs.",
+  "results.excludedOverHalf": "{n} de les {total} troballes dels analitzadors del repositori són en llocs exclosos. Si heu exclòs codi feble a propòsit, com ara objectius de prova, és correcte. Si no, reviseu els llocs.",
   "results.excludedReturned": "{n} troballa(es) tornen al recompte perquè el seu lloc ja no està exclòs."
  },
  "cs": {
@@ -7002,7 +7002,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Uloženo. Příští kontrola použije nová místa.",
   "excl.busy": "Kontrola čeká ve frontě nebo běží. Uložte znovu, až skončí.",
   "results.excluded": "{n} nález(ů) ve vynechaných místech se nepočítá.",
-  "results.excludedOverHalf": "Více než polovina nálezů ze skenerů repozitáře je ve vynechaných místech. Zkontrolujte místa.",
+  "results.excludedOverHalf": "{n} z {total} nálezů ze skenerů repozitáře je ve vynechaných místech. Pokud jste vynechali záměrně zranitelný kód, například testovací cíle, je to v pořádku. Pokud ne, zkontrolujte místa.",
   "results.excludedReturned": "{n} nález(ů) se vrátilo do počtu, protože jejich místo už není vynecháno."
  },
  "da": {
@@ -8403,7 +8403,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Gemt. Den næste scanning bruger de nye steder.",
   "excl.busy": "En scanning er i kø eller kører. Gem igen, når den er færdig.",
   "results.excluded": "{n} fund på de udeladte steder tælles ikke med.",
-  "results.excludedOverHalf": "Mere end halvdelen af fundene fra repository-scannerne ligger på udeladte steder. Kontrollér stederne.",
+  "results.excludedOverHalf": "{n} af de {total} fund fra repository-scannerne ligger på udeladte steder. Hvis du har udeladt kode, der er svag med vilje, som testmål, er det i orden. Hvis ikke, så kontrollér stederne.",
   "results.excludedReturned": "{n} fund tælles med igen, fordi deres sted ikke længere er udeladt."
  },
  "de": {
@@ -9804,7 +9804,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Gespeichert. Der nächste Scan verwendet die neuen Orte.",
   "excl.busy": "Ein Scan ist in der Warteschlange oder läuft. Speichern Sie erneut, wenn er beendet ist.",
   "results.excluded": "{n} Befund(e) an ausgeschlossenen Orten werden nicht gezählt.",
-  "results.excludedOverHalf": "Mehr als die Hälfte der Befunde der Repository-Scanner liegt an ausgeschlossenen Orten. Prüfen Sie die Orte.",
+  "results.excludedOverHalf": "{n} von {total} Befunden der Repository-Scanner liegen an ausgeschlossenen Orten. Wenn Sie absichtlich verwundbaren Code wie Testziele ausgeschlossen haben, ist das in Ordnung. Wenn nicht, prüfen Sie die Orte.",
   "results.excludedReturned": "{n} Befund(e) zählen wieder mit, weil ihr Ort nicht mehr ausgeschlossen ist."
  },
  "el": {
@@ -11205,7 +11205,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Αποθηκεύτηκε. Η επόμενη σάρωση χρησιμοποιεί τις νέες θέσεις.",
   "excl.busy": "Μια σάρωση είναι σε αναμονή ή εκτελείται. Αποθηκεύστε ξανά όταν τελειώσει.",
   "results.excluded": "{n} εύρημα(τα) στις εξαιρούμενες θέσεις δεν μετρώνται.",
-  "results.excludedOverHalf": "Περισσότερα από τα μισά ευρήματα των σαρωτών αποθετηρίου βρίσκονται σε εξαιρούμενες θέσεις. Ελέγξτε τις θέσεις.",
+  "results.excludedOverHalf": "{n} από τα {total} ευρήματα των σαρωτών αποθετηρίου βρίσκονται σε εξαιρούμενες θέσεις. Αν εξαιρέσατε σκόπιμα ευάλωτο κώδικα, όπως στόχους δοκιμών, αυτό είναι εντάξει. Αν όχι, ελέγξτε τις θέσεις.",
   "results.excludedReturned": "{n} εύρημα(τα) μετρώνται ξανά, επειδή η θέση τους δεν εξαιρείται πλέον."
  },
  "en": {
@@ -12606,7 +12606,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Saved. The next scan uses the new places.",
   "excl.busy": "A scan is queued or running. Save again after it ends.",
   "results.excluded": "{n} finding(s) in the left-out places are not counted.",
-  "results.excludedOverHalf": "More than half of the findings from the repository scanners are in left-out places. Check the places.",
+  "results.excludedOverHalf": "{n} of the {total} findings from the repository scanners are in left-out places. If you left out code that is weak on purpose, such as test targets, this is fine. If not, check the places.",
   "results.excludedReturned": "{n} finding(s) came back into the count because their place is no longer left out."
  },
  "es": {
@@ -14007,7 +14007,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Guardado. El próximo análisis usa los lugares nuevos.",
   "excl.busy": "Hay un análisis en cola o en curso. Vuelva a guardar cuando termine.",
   "results.excluded": "{n} hallazgo(s) en los lugares excluidos no se cuentan.",
-  "results.excludedOverHalf": "Más de la mitad de los hallazgos de los escáneres del repositorio están en lugares excluidos. Revise los lugares.",
+  "results.excludedOverHalf": "{n} de los {total} hallazgos de los escáneres del repositorio están en lugares excluidos. Si excluyó código vulnerable a propósito, como objetivos de prueba, está bien. Si no, revise los lugares.",
   "results.excludedReturned": "{n} hallazgo(s) vuelven al recuento porque su lugar ya no está excluido."
  },
  "fa": {
@@ -15408,7 +15408,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "ذخیره شد. اسکن بعدی از مکان‌های جدید استفاده می‌کند.",
   "excl.busy": "یک اسکن در صف یا در حال اجراست. پس از پایان آن دوباره ذخیره کنید.",
   "results.excluded": "{n} یافته در مکان‌های کنارگذاشته شمرده نمی‌شود.",
-  "results.excludedOverHalf": "بیش از نیمی از یافته‌های اسکنرهای مخزن در مکان‌های کنارگذاشته است. مکان‌ها را بررسی کنید.",
+  "results.excludedOverHalf": "{n} مورد از {total} یافته اسکنرهای مخزن در مکان‌های کنارگذاشته است. اگر کدی را که عمداً آسیب‌پذیر است، مانند اهداف آزمون، کنار گذاشته‌اید، مشکلی نیست. در غیر این صورت، مکان‌ها را بررسی کنید.",
   "results.excludedReturned": "{n} یافته دوباره در شمارش آمد، چون مکانش دیگر کنار گذاشته نیست."
  },
  "fi": {
@@ -16809,7 +16809,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Tallennettu. Seuraava tarkistus käyttää uusia paikkoja.",
   "excl.busy": "Tarkistus on jonossa tai käynnissä. Tallenna uudelleen, kun se on päättynyt.",
   "results.excluded": "Pois jätettyjen paikkojen {n} löydöstä ei lasketa.",
-  "results.excludedOverHalf": "Yli puolet tietovaraston skannerien löydöksistä on pois jätetyissä paikoissa. Tarkista paikat.",
+  "results.excludedOverHalf": "{n}/{total} tietovaraston skannerien löydöksestä on pois jätetyissä paikoissa. Jos jätit pois tarkoituksella haavoittuvaa koodia, kuten testikohteita, tämä on kunnossa. Muussa tapauksessa tarkista paikat.",
   "results.excludedReturned": "{n} löydöstä palasi laskentaan, koska niiden paikkaa ei enää jätetä pois."
  },
  "fil": {
@@ -18210,7 +18210,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Na-save. Gagamitin ng susunod na scan ang mga bagong lugar.",
   "excl.busy": "May scan na nakapila o tumatakbo. Mag-save ulit kapag tapos na ito.",
   "results.excluded": "Hindi binibilang ang {n} natuklasan sa mga lugar na hindi isinasama.",
-  "results.excludedOverHalf": "Mahigit kalahati ng mga natuklasan ng mga repository scanner ay nasa mga lugar na hindi isinasama. Suriin ang mga lugar.",
+  "results.excludedOverHalf": "{n} sa {total} natuklasan ng mga repository scanner ay nasa mga lugar na hindi isinasama. Kung sinadya mong hindi isama ang code na mahina, gaya ng mga target ng pagsubok, ayos lang ito. Kung hindi, suriin ang mga lugar.",
   "results.excludedReturned": "Bumalik sa bilang ang {n} natuklasan dahil isinasama na muli ang kanilang lugar."
  },
  "fr": {
@@ -19611,7 +19611,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Enregistré. La prochaine analyse utilise les nouveaux emplacements.",
   "excl.busy": "Une analyse est en file d’attente ou en cours. Enregistrez à nouveau quand elle est terminée.",
   "results.excluded": "{n} constat(s) dans les emplacements exclus ne sont pas comptés.",
-  "results.excludedOverHalf": "Plus de la moitié des constats des scanners du dépôt se trouvent dans des emplacements exclus. Vérifiez les emplacements.",
+  "results.excludedOverHalf": "{n} des {total} constats des scanners du dépôt se trouvent dans des emplacements exclus. Si vous avez exclu du code volontairement vulnérable, comme des cibles de test, c'est normal. Sinon, vérifiez les emplacements.",
   "results.excludedReturned": "{n} constat(s) sont de nouveau comptés, car leur emplacement n’est plus exclu."
  },
  "he": {
@@ -21012,7 +21012,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "נשמר. הסריקה הבאה תשתמש במקומות החדשים.",
   "excl.busy": "סריקה ממתינה בתור או רצה. שמרו שוב אחרי שתסתיים.",
   "results.excluded": "{n} ממצאים במקומות המוחרגים אינם נספרים.",
-  "results.excludedOverHalf": "יותר ממחצית הממצאים של סורקי המאגר נמצאים במקומות מוחרגים. בדקו את המקומות.",
+  "results.excludedOverHalf": "{n} מתוך {total} הממצאים של סורקי המאגר נמצאים במקומות מוחרגים. אם החרגתם קוד פגיע בכוונה, כמו יעדי בדיקה, זה בסדר. אם לא, בדקו את המקומות.",
   "results.excludedReturned": "{n} ממצאים חזרו לספירה כי המקום שלהם כבר אינו מוחרג."
  },
  "hi": {
@@ -22413,7 +22413,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "सेव हो गया। अगला स्कैन नई जगहों का उपयोग करेगा।",
   "excl.busy": "कोई स्कैन कतार में है या चल रहा है। उसके खत्म होने के बाद फिर से सेव करें।",
   "results.excluded": "बाहर रखी गई जगहों की {n} फ़ाइंडिंग(्स) नहीं गिनी गईं।",
-  "results.excludedOverHalf": "रिपॉज़िटरी स्कैनरों की आधी से ज़्यादा फ़ाइंडिंग्स बाहर रखी गई जगहों में हैं। जगहों की जाँच करें।",
+  "results.excludedOverHalf": "रिपॉज़िटरी स्कैनरों की {total} फ़ाइंडिंग्स में से {n} बाहर रखी गई जगहों में हैं। अगर आपने जानबूझकर कमज़ोर कोड, जैसे टेस्ट टार्गेट, बाहर रखा है, तो यह ठीक है। अगर नहीं, तो जगहों की जाँच करें।",
   "results.excludedReturned": "{n} फ़ाइंडिंग(्स) फिर से गिनती में आ गईं, क्योंकि उनकी जगह अब बाहर नहीं रखी गई है।"
  },
  "hr": {
@@ -23814,7 +23814,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Spremljeno. Sljedeća provjera koristi nova mjesta.",
   "excl.busy": "Provjera čeka u redu ili je u tijeku. Spremite ponovno kad završi.",
   "results.excluded": "Nalazi na izostavljenim mjestima se ne broje: {n}.",
-  "results.excludedOverHalf": "Više od polovine nalaza skenera repozitorija nalazi se na izostavljenim mjestima. Provjerite mjesta.",
+  "results.excludedOverHalf": "{n} od {total} nalaza skenera repozitorija nalazi se na izostavljenim mjestima. Ako ste namjerno izostavili ranjiv kôd, poput testnih ciljeva, to je u redu. Ako niste, provjerite mjesta.",
   "results.excludedReturned": "Nalazi vraćeni u broj jer njihovo mjesto više nije izostavljeno: {n}."
  },
  "hu": {
@@ -25215,7 +25215,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Mentve. A következő vizsgálat az új helyeket használja.",
   "excl.busy": "Egy vizsgálat sorban áll vagy fut. Mentsen újra, ha befejeződött.",
   "results.excluded": "A kihagyott helyeken lévő {n} találat nincs beszámítva.",
-  "results.excludedOverHalf": "A tároló-szkennerek találatainak több mint fele kihagyott helyeken van. Ellenőrizze a helyeket.",
+  "results.excludedOverHalf": "A tároló-szkennerek {total} találatából {n} kihagyott helyeken van. Ha szándékosan sebezhető kódot hagyott ki, például tesztcélokat, ez rendben van. Ha nem, ellenőrizze a helyeket.",
   "results.excludedReturned": "{n} találat visszakerült a számlálásba, mert a helye már nincs kihagyva."
  },
  "id": {
@@ -26616,7 +26616,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Tersimpan. Pemindaian berikutnya memakai tempat yang baru.",
   "excl.busy": "Ada pemindaian dalam antrean atau sedang berjalan. Simpan lagi setelah selesai.",
   "results.excluded": "{n} temuan di tempat yang dikecualikan tidak dihitung.",
-  "results.excludedOverHalf": "Lebih dari separuh temuan dari pemindai repositori berada di tempat yang dikecualikan. Periksa tempat-tempatnya.",
+  "results.excludedOverHalf": "{n} dari {total} temuan pemindai repositori berada di tempat yang dikecualikan. Jika Anda mengecualikan kode yang sengaja dibuat lemah, seperti target pengujian, ini tidak masalah. Jika tidak, periksa tempat-tempatnya.",
   "results.excludedReturned": "{n} temuan kembali dihitung karena tempatnya tidak lagi dikecualikan."
  },
  "it": {
@@ -28017,7 +28017,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Salvato. La prossima scansione usa le nuove posizioni.",
   "excl.busy": "Una scansione è in coda o in corso. Salva di nuovo quando termina.",
   "results.excluded": "{n} rilevamento/i nelle posizioni escluse non vengono contati.",
-  "results.excludedOverHalf": "Più della metà dei rilevamenti degli scanner del repository si trova in posizioni escluse. Controlla le posizioni.",
+  "results.excludedOverHalf": "{n} dei {total} rilevamenti degli scanner del repository si trovano in posizioni escluse. Se hai escluso codice volutamente vulnerabile, come i target di test, va bene così. Altrimenti, controlla le posizioni.",
   "results.excludedReturned": "{n} rilevamento/i tornano nel conteggio perché la loro posizione non è più esclusa."
  },
  "ja": {
@@ -28484,12 +28484,12 @@ window.SECPATROL_I18N = {
   "trigger.schedule": "スケジュール",
   "trigger.manual": "今すぐ実行",
   "trigger.cli": "CLI",
-  "cell.ran": "実行",
-  "cell.partial": "一部を見られず",
-  "cell.skipped": "飛ばした",
+  "cell.ran": "実行済み",
+  "cell.partial": "一部だけ調べた",
+  "cell.skipped": "実行せず",
   "cell.failed": "失敗",
-  "cell.disabled": "設定で停止",
-  "cell.not_implemented": "この版に実装なし",
+  "cell.disabled": "オフ",
+  "cell.not_implemented": "この版では未対応",
   "cell.no_record": "記録なし",
   "cellHelp.ran": "ツールが動き、すべての範囲を見ました。",
   "cellHelp.partial": "ツールは動きましたが、見られなかった範囲があります。",
@@ -29350,13 +29350,13 @@ window.SECPATROL_I18N = {
   "easy.plan.local": "secpatrol の中（Docker）で動かして検査",
   "easy.plan.localHelp": "後の版で入ります。",
   "easy.plan.codeBugs": "危ないコードの書き方",
-  "easy.plan.codeBugsHelp": "SQL injection や危ないファイルの扱いなど。",
+  "easy.plan.codeBugsHelp": "SQL インジェクションや危ないファイルの扱いなど。",
   "easy.plan.leaks": "コードに残ったパスワードや鍵",
-  "easy.plan.leaksHelp": "過去の commit も含めて探します。",
+  "easy.plan.leaksHelp": "過去のコミットも含めて探します。",
   "easy.plan.parts": "穴が知られている古い部品（ライブラリー）",
   "easy.plan.partsHelp": "部品の一覧を公開の脆弱性情報と照らし合わせます。",
   "easy.plan.infraCode": "コードで書いたサーバーや CI の設定",
-  "easy.plan.infraCodeHelp": "Terraform・Docker・CI の workflow があれば検査します。",
+  "easy.plan.infraCodeHelp": "Terraform・Docker・CI のワークフローがあれば検査します。",
   "easy.plan.cloud": "{prov} の設定（読むだけ）",
   "easy.plan.cloudHelp": "公開されたストレージ・ゆるい権限・ログの抜けなど。",
   "easy.plan.cloudLater": "{prov} の設定: まだ連携していません",
@@ -29404,22 +29404,22 @@ window.SECPATROL_I18N = {
   "wiz.runnerSetup": "GitHub Actions の設定",
   "wiz.runnerSetupHelp": "例の workflow は、repo の変数 SECPATROL_RUNS_ON を読みます。workflow を動かす repo に設定してください。",
   "wiz.errRunnerLabelChars": "label に使えるのは、半角の英字（a–z・A–Z）・数字・「.」「_」「-」だけです。",
-  "excl.title": "外す置き場",
-  "excl.help": "この置き場の検出結果は、開いている数にも通知にも入りません。報告には件数つきで残ります。試験用のデータ・教材・取り込んだ他者のコードに使います。",
-  "excl.glob": "置き場（glob）",
-  "excl.globHelp": "最初のフォルダは書き切り、あとは * で書きます。例: tests/fixtures/*。最初の / の前に * は置けません。",
+  "excl.title": "検査結果から除外するフォルダ",
+  "excl.help": "ここに書いたフォルダの検出結果は、未解決の数にも通知にも入りません。報告には件数つきで残ります。試験用のデータ・教材・ほかの人のコードを取り込んだフォルダに使います。",
+  "excl.glob": "フォルダの指定（glob）",
+  "excl.globHelp": "先頭のフォルダ名はそのまま書き、その下を * で指定します。例: tests/fixtures/*。先頭のフォルダ名には * を使えません。",
   "excl.reason": "理由",
-  "excl.add": "置き場を足す",
-  "excl.none": "外す置き場はありません。",
-  "excl.err": "どの置き場にも、folder/* の形の glob（最初のフォルダは書き切り・最初の / の前に * なし・200 字まで）と理由（200 字まで）が要ります。置き場は 50 までです。",
-  "excl.counts": "{total} 件・うち新しい {n} 件",
-  "excl.yamlHelp": "CI の検査はこの project ではなく、その repo の secscan.yaml を読みます。同じ置き場を外すには、次の行をそこに足してください。",
+  "excl.add": "フォルダを追加",
+  "excl.none": "除外するフォルダはありません。",
+  "excl.err": "除外の設定に誤りがあります。各行に folder/* の形の指定（先頭のフォルダ名はそのまま・200 字まで）と理由（200 字まで）を書いてください。50 行までです。",
+  "excl.counts": "{total} 件・うち新規 {n} 件",
+  "excl.yamlHelp": "CI の検査は、このプロジェクトではなく、そのリポジトリの secscan.yaml を読みます。CI でも同じフォルダを除外するには、次の行を secscan.yaml に足してください。",
   "excl.save": "保存",
-  "excl.saved": "保存しました。次の検査から新しい置き場で外します。",
+  "excl.saved": "保存しました。次の検査から新しい設定で除外します。",
   "excl.busy": "検査が待ちか実行中です。終わってからもう一度保存してください。",
-  "results.excluded": "外した置き場の検出結果 {n} 件は数えていません。",
-  "results.excludedOverHalf": "repo を見る検査器の検出結果の半分より多くが、外した置き場にあります。置き場を見直してください。",
-  "results.excludedReturned": "外した置き場でなくなったため、数に戻った検出結果が {n} 件あります。"
+  "results.excluded": "除外したフォルダの検出結果 {n} 件は数えていません。",
+  "results.excludedOverHalf": "リポジトリを調べる検査ツールの検出結果 {total} 件のうち {n} 件が、除外したフォルダにあります。わざと脆弱にした試験用のコードなどを外しているなら、このままで構いません。そうでなければ、除外したフォルダを見直してください。",
+  "results.excludedReturned": "除外の設定から外れたため、数に戻った検出結果が {n} 件あります。"
  },
  "ko": {
   "app.title": "secpatrol 관리자",
@@ -30819,7 +30819,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "저장했습니다. 다음 스캔부터 새 위치를 사용합니다.",
   "excl.busy": "스캔이 대기 중이거나 실행 중입니다. 끝난 후 다시 저장하세요.",
   "results.excluded": "제외 위치의 발견 항목 {n}건은 세지 않습니다.",
-  "results.excludedOverHalf": "저장소 스캐너 발견 항목의 절반 이상이 제외 위치에 있습니다. 위치를 확인하세요.",
+  "results.excludedOverHalf": "저장소 스캐너 발견 항목 {total}개 중 {n}개가 제외 위치에 있습니다. 테스트 대상처럼 일부러 취약하게 만든 코드를 제외했다면 괜찮습니다. 그렇지 않다면 위치를 확인하세요.",
   "results.excludedReturned": "위치가 더 이상 제외되지 않아 발견 항목 {n}건이 다시 집계되었습니다."
  },
  "ms": {
@@ -32220,7 +32220,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Disimpan. Imbasan seterusnya menggunakan tempat baharu.",
   "excl.busy": "Imbasan sedang menunggu atau berjalan. Simpan semula selepas ia tamat.",
   "results.excluded": "{n} penemuan di tempat yang dikecualikan tidak dikira.",
-  "results.excludedOverHalf": "Lebih separuh penemuan daripada pengimbas repositori berada di tempat yang dikecualikan. Semak tempat tersebut.",
+  "results.excludedOverHalf": "{n} daripada {total} penemuan pengimbas repositori berada di tempat yang dikecualikan. Jika anda mengecualikan kod yang sengaja dibuat lemah, seperti sasaran ujian, ini tidak mengapa. Jika tidak, semak tempat tersebut.",
   "results.excludedReturned": "{n} penemuan kembali dikira kerana tempatnya tidak lagi dikecualikan."
  },
  "nb": {
@@ -33621,7 +33621,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Lagret. Neste skanning bruker de nye stedene.",
   "excl.busy": "En skanning står i kø eller kjører. Lagre igjen når den er ferdig.",
   "results.excluded": "{n} funn på de utelatte stedene telles ikke.",
-  "results.excludedOverHalf": "Mer enn halvparten av funnene fra repository-skannerne ligger på utelatte steder. Kontroller stedene.",
+  "results.excludedOverHalf": "{n} av {total} funn fra repository-skannerne ligger på utelatte steder. Hvis du har utelatt kode som er sårbar med vilje, som testmål, er dette i orden. Hvis ikke, kontroller stedene.",
   "results.excludedReturned": "{n} funn telles igjen fordi stedet deres ikke lenger er utelatt."
  },
  "nl": {
@@ -35022,7 +35022,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Opgeslagen. De volgende scan gebruikt de nieuwe plaatsen.",
   "excl.busy": "Er staat een scan in de wachtrij of er loopt er een. Sla opnieuw op als die klaar is.",
   "results.excluded": "{n} bevinding(en) op de uitgesloten plaatsen worden niet meegeteld.",
-  "results.excludedOverHalf": "Meer dan de helft van de bevindingen van de repositoryscanners staat op uitgesloten plaatsen. Controleer de plaatsen.",
+  "results.excludedOverHalf": "{n} van de {total} bevindingen van de repositoryscanners staan op uitgesloten plaatsen. Als u met opzet kwetsbare code hebt uitgesloten, zoals testdoelen, is dat in orde. Zo niet, controleer dan de plaatsen.",
   "results.excludedReturned": "{n} bevinding(en) tellen weer mee omdat hun plaats niet langer is uitgesloten."
  },
  "pl": {
@@ -36423,7 +36423,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Zapisano. Następny skan użyje nowych miejsc.",
   "excl.busy": "Skan czeka w kolejce lub trwa. Zapisz ponownie, gdy się zakończy.",
   "results.excluded": "Niewliczone wykrycia w pominiętych miejscach: {n}.",
-  "results.excludedOverHalf": "Ponad połowa wykryć ze skanerów repozytorium znajduje się w pominiętych miejscach. Sprawdź miejsca.",
+  "results.excludedOverHalf": "{n} z {total} wykryć ze skanerów repozytorium znajduje się w pominiętych miejscach. Jeśli celowo pominięto podatny kod, na przykład cele testowe, wszystko jest w porządku. Jeśli nie, sprawdź miejsca.",
   "results.excludedReturned": "Wykrycia ponownie wliczone, bo ich miejsce nie jest już pominięte: {n}."
  },
  "pt-BR": {
@@ -37824,7 +37824,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Salvo. A próxima varredura usa os novos locais.",
   "excl.busy": "Há uma varredura na fila ou em execução. Salve de novo quando ela terminar.",
   "results.excluded": "{n} achado(s) nos locais excluídos não são contados.",
-  "results.excludedOverHalf": "Mais da metade dos achados dos scanners do repositório está em locais excluídos. Verifique os locais.",
+  "results.excludedOverHalf": "{n} dos {total} achados dos scanners do repositório estão em locais excluídos. Se você excluiu de propósito código vulnerável, como alvos de teste, está tudo bem. Se não, verifique os locais.",
   "results.excludedReturned": "{n} achado(s) voltaram à contagem porque o local deles não está mais excluído."
  },
  "pt-PT": {
@@ -39225,7 +39225,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Guardado. A próxima análise utiliza os novos locais.",
   "excl.busy": "Há uma análise em fila ou em curso. Guarde novamente quando terminar.",
   "results.excluded": "{n} resultado(s) nos locais excluídos não são contados.",
-  "results.excludedOverHalf": "Mais de metade dos resultados dos analisadores do repositório está em locais excluídos. Verifique os locais.",
+  "results.excludedOverHalf": "{n} dos {total} resultados dos analisadores do repositório estão em locais excluídos. Se excluiu de propósito código vulnerável, como alvos de teste, está tudo bem. Caso contrário, verifique os locais.",
   "results.excludedReturned": "{n} resultado(s) voltaram à contagem porque o seu local já não está excluído."
  },
  "ro": {
@@ -40626,7 +40626,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Salvat. Următoarea scanare folosește locurile noi.",
   "excl.busy": "O scanare este în coadă sau rulează. Salvați din nou după ce se termină.",
   "results.excluded": "{n} constatare(i) din locurile excluse nu sunt numărate.",
-  "results.excludedOverHalf": "Mai mult de jumătate din constatările scanerelor de depozit sunt în locuri excluse. Verificați locurile.",
+  "results.excludedOverHalf": "{n} din cele {total} constatări ale scanerelor de depozit sunt în locuri excluse. Dacă ați exclus intenționat cod vulnerabil, cum ar fi ținte de test, este în regulă. Dacă nu, verificați locurile.",
   "results.excludedReturned": "{n} constatare(i) au revenit în numărătoare deoarece locul lor nu mai este exclus."
  },
  "ru": {
@@ -42027,7 +42027,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Сохранено. Следующая проверка использует новые места.",
   "excl.busy": "Проверка в очереди или выполняется. Сохраните снова после её завершения.",
   "results.excluded": "Находки в исключённых местах не учитываются: {n}.",
-  "results.excludedOverHalf": "Больше половины находок сканеров репозитория находятся в исключённых местах. Проверьте места.",
+  "results.excludedOverHalf": "{n} из {total} находок сканеров репозитория находятся в исключённых местах. Если вы исключили намеренно уязвимый код, например тестовые цели, всё в порядке. Если нет, проверьте места.",
   "results.excludedReturned": "Находки снова учитываются, так как их место больше не исключено: {n}."
  },
  "sk": {
@@ -43428,7 +43428,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Uložené. Ďalšia kontrola použije nové miesta.",
   "excl.busy": "Kontrola čaká v rade alebo beží. Uložte znova, keď skončí.",
   "results.excluded": "{n} nález(ov) na vynechaných miestach sa nepočíta.",
-  "results.excludedOverHalf": "Viac ako polovica nálezov zo skenerov repozitára je na vynechaných miestach. Skontrolujte miesta.",
+  "results.excludedOverHalf": "{n} z {total} nálezov zo skenerov repozitára je na vynechaných miestach. Ak ste vynechali zámerne zraniteľný kód, napríklad testovacie ciele, je to v poriadku. Ak nie, skontrolujte miesta.",
   "results.excludedReturned": "{n} nález(ov) sa vrátilo do počtu, pretože ich miesto už nie je vynechané."
  },
  "sv": {
@@ -44829,7 +44829,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Sparat. Nästa skanning använder de nya platserna.",
   "excl.busy": "En skanning står i kö eller körs. Spara igen när den är klar.",
   "results.excluded": "{n} fynd på de undantagna platserna räknas inte.",
-  "results.excludedOverHalf": "Mer än hälften av fynden från repository-skannrarna finns på undantagna platser. Kontrollera platserna.",
+  "results.excludedOverHalf": "{n} av {total} fynd från repository-skannrarna finns på undantagna platser. Om du har undantagit kod som är sårbar med avsikt, till exempel testmål, är det i sin ordning. Om inte, kontrollera platserna.",
   "results.excludedReturned": "{n} fynd räknas igen eftersom deras plats inte längre är undantagen."
  },
  "sw": {
@@ -46230,7 +46230,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Imehifadhiwa. Uchanganuzi unaofuata utatumia maeneo mapya.",
   "excl.busy": "Uchanganuzi uko kwenye foleni au unaendelea. Hifadhi tena ukiisha.",
   "results.excluded": "Matokeo {n} katika maeneo yaliyoachwa nje hayahesabiwi.",
-  "results.excludedOverHalf": "Zaidi ya nusu ya matokeo ya vichanganuzi vya hazina yako katika maeneo yaliyoachwa nje. Kagua maeneo.",
+  "results.excludedOverHalf": "{n} kati ya matokeo {total} ya vichanganuzi vya hazina yako katika maeneo yaliyoachwa nje. Ikiwa uliacha nje msimbo ulio dhaifu kwa makusudi, kama shabaha za majaribio, hii ni sawa. Ikiwa sivyo, kagua maeneo.",
   "results.excludedReturned": "Matokeo {n} yamerudi kwenye hesabu kwa sababu eneo lake halijaachwa nje tena."
  },
  "ta": {
@@ -47631,7 +47631,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "சேமிக்கப்பட்டது. அடுத்த ஸ்கேன் புதிய இடங்களைப் பயன்படுத்தும்.",
   "excl.busy": "ஒரு ஸ்கேன் வரிசையில் உள்ளது அல்லது இயங்குகிறது. அது முடிந்ததும் மீண்டும் சேமிக்கவும்.",
   "results.excluded": "விலக்கப்பட்ட இடங்களில் உள்ள {n} கண்டறிவுகள் எண்ணப்படவில்லை.",
-  "results.excludedOverHalf": "களஞ்சிய ஸ்கேனர்களின் கண்டறிவுகளில் பாதிக்கும் மேல் விலக்கப்பட்ட இடங்களில் உள்ளன. இடங்களைச் சரிபார்க்கவும்.",
+  "results.excludedOverHalf": "களஞ்சிய ஸ்கேனர்களின் {total} கண்டறிவுகளில் {n} விலக்கப்பட்ட இடங்களில் உள்ளன. சோதனை இலக்குகள் போன்ற வேண்டுமென்றே பலவீனமாக்கிய குறியீட்டை விலக்கியிருந்தால், இது சரிதான். இல்லையெனில், இடங்களைச் சரிபார்க்கவும்.",
   "results.excludedReturned": "{n} கண்டறிவுகள் மீண்டும் எண்ணிக்கையில் சேர்ந்தன, ஏனெனில் அவற்றின் இடம் இனி விலக்கப்படவில்லை."
  },
  "th": {
@@ -49032,7 +49032,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "บันทึกแล้ว การสแกนครั้งถัดไปจะใช้ตำแหน่งใหม่",
   "excl.busy": "มีการสแกนที่รอคิวหรือกำลังทำงานอยู่ บันทึกอีกครั้งหลังจากเสร็จสิ้น",
   "results.excluded": "ไม่นับสิ่งที่ตรวจพบ {n} รายการในตำแหน่งที่ยกเว้น",
-  "results.excludedOverHalf": "สิ่งที่ตรวจพบจากสแกนเนอร์รีโพสิทอรีมากกว่าครึ่งอยู่ในตำแหน่งที่ยกเว้น โปรดตรวจสอบตำแหน่ง",
+  "results.excludedOverHalf": "สิ่งที่ตรวจพบจากสแกนเนอร์รีโพสิทอรี {n} จาก {total} รายการอยู่ในตำแหน่งที่ยกเว้น หากคุณยกเว้นโค้ดที่ตั้งใจให้มีช่องโหว่ เช่น เป้าหมายสำหรับทดสอบ ก็ไม่เป็นไร หากไม่ใช่ โปรดตรวจสอบตำแหน่ง",
   "results.excludedReturned": "สิ่งที่ตรวจพบ {n} รายการกลับมานับอีกครั้ง เพราะตำแหน่งของรายการไม่ได้ถูกยกเว้นแล้ว"
  },
  "tr": {
@@ -50433,7 +50433,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Kaydedildi. Sonraki tarama yeni yerleri kullanır.",
   "excl.busy": "Bir tarama sırada bekliyor veya çalışıyor. Bittikten sonra yeniden kaydedin.",
   "results.excluded": "Hariç tutulan yerlerdeki {n} bulgu sayılmıyor.",
-  "results.excludedOverHalf": "Depo tarayıcılarının bulgularının yarısından fazlası hariç tutulan yerlerde. Yerleri kontrol edin.",
+  "results.excludedOverHalf": "Depo tarayıcılarının {total} bulgusundan {n} tanesi hariç tutulan yerlerde. Test hedefleri gibi bilerek zayıf bırakılmış kodu hariç tuttuysanız sorun yok. Aksi halde yerleri kontrol edin.",
   "results.excludedReturned": "{n} bulgu, yerleri artık hariç tutulmadığı için yeniden sayıma girdi."
  },
  "uk": {
@@ -51834,7 +51834,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Збережено. Наступна перевірка використає нові місця.",
   "excl.busy": "Перевірка в черзі або виконується. Збережіть знову після її завершення.",
   "results.excluded": "Знахідки у виключених місцях не враховуються: {n}.",
-  "results.excludedOverHalf": "Понад половина знахідок сканерів репозиторію перебуває у виключених місцях. Перевірте місця.",
+  "results.excludedOverHalf": "{n} із {total} знахідок сканерів репозиторію перебувають у виключених місцях. Якщо ви навмисно виключили вразливий код, наприклад тестові цілі, усе гаразд. Якщо ні, перевірте місця.",
   "results.excludedReturned": "Знахідки знову враховуються, бо їхнє місце більше не виключене: {n}."
  },
  "ur": {
@@ -53235,7 +53235,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "محفوظ ہو گیا۔ اگلا اسکین نئی جگہیں استعمال کرے گا۔",
   "excl.busy": "ایک اسکین قطار میں ہے یا چل رہا ہے۔ اس کے ختم ہونے کے بعد دوبارہ محفوظ کریں۔",
   "results.excluded": "خارج کی گئی جگہوں کی {n} دریافتیں شمار نہیں کی گئیں۔",
-  "results.excludedOverHalf": "ریپوزٹری اسکینرز کی آدھی سے زیادہ دریافتیں خارج کی گئی جگہوں میں ہیں۔ جگہوں کی جانچ کریں۔",
+  "results.excludedOverHalf": "ریپوزٹری اسکینرز کی {total} دریافتوں میں سے {n} خارج کی گئی جگہوں میں ہیں۔ اگر آپ نے جان بوجھ کر کمزور کوڈ، جیسے ٹیسٹ اہداف، خارج کیا ہے تو یہ ٹھیک ہے۔ ورنہ جگہوں کی جانچ کریں۔",
   "results.excludedReturned": "{n} دریافتیں دوبارہ شمار میں آ گئیں کیونکہ ان کی جگہ اب خارج نہیں ہے۔"
  },
  "vi": {
@@ -54636,7 +54636,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "Đã lưu. Lần quét tiếp theo dùng các vị trí mới.",
   "excl.busy": "Có lần quét đang chờ hoặc đang chạy. Hãy lưu lại sau khi nó kết thúc.",
   "results.excluded": "{n} phát hiện ở các vị trí bị loại trừ không được tính.",
-  "results.excludedOverHalf": "Hơn một nửa số phát hiện từ các trình quét kho mã nằm ở vị trí bị loại trừ. Hãy kiểm tra các vị trí.",
+  "results.excludedOverHalf": "{n} trong số {total} phát hiện từ các trình quét kho mã nằm ở vị trí bị loại trừ. Nếu bạn cố ý loại trừ mã có lỗ hổng, chẳng hạn như mục tiêu kiểm thử, thì không sao. Nếu không, hãy kiểm tra các vị trí.",
   "results.excludedReturned": "{n} phát hiện đã được tính lại vì vị trí của chúng không còn bị loại trừ."
  },
  "zh-Hans": {
@@ -56037,7 +56037,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "已保存。下次扫描将使用新的位置。",
   "excl.busy": "有扫描正在排队或运行。请在其结束后再保存。",
   "results.excluded": "排除位置中的 {n} 个发现项未计入。",
-  "results.excludedOverHalf": "代码仓库扫描器的发现项中有一半以上位于排除的位置。请检查这些位置。",
+  "results.excludedOverHalf": "代码仓库扫描器的 {total} 个发现项中有 {n} 个位于排除的位置。如果您排除的是故意留有漏洞的代码（例如测试目标），则没有问题。否则，请检查这些位置。",
   "results.excludedReturned": "有 {n} 个发现项因其位置不再被排除而重新计入。"
  },
  "zh-Hant": {
@@ -57438,7 +57438,7 @@ window.SECPATROL_I18N = {
   "excl.saved": "已儲存。下次掃描將使用新的位置。",
   "excl.busy": "有掃描正在排隊或執行中。請在結束後再儲存。",
   "results.excluded": "排除位置中的 {n} 個發現項目未計入。",
-  "results.excludedOverHalf": "儲存庫掃描器的發現項目中有一半以上位於排除的位置。請檢查這些位置。",
+  "results.excludedOverHalf": "儲存庫掃描器的 {total} 個發現項目中有 {n} 個位於排除的位置。如果您排除的是故意留有弱點的程式碼（例如測試目標），則沒有問題。否則，請檢查這些位置。",
   "results.excludedReturned": "有 {n} 個發現項目因其位置不再被排除而重新計入。"
  }
 };

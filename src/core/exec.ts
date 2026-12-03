@@ -316,6 +316,24 @@ export const REPORT_PATH = '{report-path}';
 /** secpatrol-owned gitleaks config / ignore dir written into the per-scanner scratch dir. */
 const GITLEAKS_CONFIG_NAME = 'secpatrol-gitleaks.toml';
 const GITLEAKS_IGNORE_DIR = 'gitleaks-ignore';
+/**
+ * secpatrol's own gitleaks config: the built-in rules, plus one allowlist for character-set
+ * constants. A secret value made only of whole runs `A-Z`, `a-z` and `0-9` (optionally ending in
+ * the base64 `+/` or base64url `-_` pair) is an alphabet such as a token generator's, never a
+ * credential, but its entropy trips `generic-api-key`. The match is on the whole secret
+ * (anchored), so a real key that merely contains such a run is still reported. gitleaks scans
+ * history, so an inline `gitleaks:allow` cannot clear a value already committed; this can.
+ */
+export const SECPATROL_GITLEAKS_CONFIG = [
+  '[extend]',
+  'useDefault = true',
+  '',
+  '[allowlist]',
+  'description = "character-set constants (whole A-Z / a-z / 0-9 runs) are alphabets, not secrets"',
+  'regexTarget = "secret"',
+  "regexes = ['''^(?:ABCDEFGHIJKLMNOPQRSTUVWXYZ|abcdefghijklmnopqrstuvwxyz|0123456789)+(?:\\+/|-_)?$''']",
+  '',
+].join('\n');
 
 /**
  * trivy flags that stop it reading `trivy.yaml`, `.trivyignore` and `trivy-secret.yaml` from
@@ -487,7 +505,7 @@ export const SCANNER_CMDS: Partial<Record<ScannerId, ScannerCmd>> = {
     // `scanners.gitleaks.use_repo_config: true` is the operator opt-in back to the repo files.
     setup: (scratch, profile) => {
       if (profile.scanners.gitleaks.use_repo_config) return;
-      writeFileSync(join(scratch, GITLEAKS_CONFIG_NAME), '[extend]\nuseDefault = true\n');
+      writeFileSync(join(scratch, GITLEAKS_CONFIG_NAME), SECPATROL_GITLEAKS_CONFIG);
       mkdirSync(join(scratch, GITLEAKS_IGNORE_DIR));
     },
     runOutsideTarget: true,

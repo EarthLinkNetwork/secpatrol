@@ -1396,6 +1396,6 @@
   "excl.saved": "Spremljeno. Sljedeća provjera koristi nova mjesta.",
   "excl.busy": "Provjera čeka u redu ili je u tijeku. Spremite ponovno kad završi.",
   "results.excluded": "Nalazi na izostavljenim mjestima se ne broje: {n}.",
-  "results.excludedOverHalf": "Više od polovine nalaza skenera repozitorija nalazi se na izostavljenim mjestima. Provjerite mjesta.",
+  "results.excludedOverHalf": "{n} od {total} nalaza skenera repozitorija nalazi se na izostavljenim mjestima. Ako ste namjerno izostavili ranjiv kôd, poput testnih ciljeva, to je u redu. Ako niste, provjerite mjesta.",
   "results.excludedReturned": "Nalazi vraćeni u broj jer njihovo mjesto više nije izostavljeno: {n}."
 }

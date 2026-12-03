@@ -218,7 +218,7 @@ function makeData() {
         { glob: 'tests/fixtures/*', reason: 'Fake keys and sample data for the unit tests' },
       ],
       // What the latest report says about them: findings in each place (and how many are new), the two notes.
-      excluded: { total: 19, byGlob: [{ glob: 'e2e-targets/*', total: 14, newCount: 3 }, { glob: 'tests/fixtures/*', total: 5, newCount: 0 }], overHalf: true, returned: 2 },
+      excluded: { total: 19, byGlob: [{ glob: 'e2e-targets/*', total: 14, newCount: 3 }, { glob: 'tests/fixtures/*', total: 5, newCount: 0 }], overHalf: true, repoFindings: 31, returned: 2 },
     },
     {
       id: 'acme-blog', description: 'Company blog (Go) on Azure', repo: 'https://git.example.com/acme-example/acme-blog.git', gitCred: 'c4', reportLang: 'ja',
@@ -1432,7 +1432,7 @@ function exclCard(p, ro) {
   return card(t('excl.title'), h('div', null,
     h('p', { class: 'help', text: t('excl.help') }),
     res ? h('p', { class: 'help', text: t('results.excluded', { n: fmtNum(res.total) }) }) : null,
-    res && res.overHalf ? h('div', { class: 'alert warn' }, t('results.excludedOverHalf')) : null,
+    res && res.overHalf ? h('div', { class: 'alert warn' }, t('results.excludedOverHalf', { n: fmtNum(res.total), total: fmtNum(res.repoFindings) })) : null,
     res && res.returned > 0 ? h('div', { class: 'alert warn' }, t('results.excludedReturned', { n: fmtNum(res.returned) })) : null,
     ed.err ? h('div', { class: 'alert warn' }, ed.err) : null,
     items.length ? h('ul', { class: 'wc-list' }, items) : h('p', { class: 'muted', text: t('excl.none') }),

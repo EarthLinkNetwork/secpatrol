@@ -1396,6 +1396,6 @@
   "excl.saved": "Gespeichert. Der nächste Scan verwendet die neuen Orte.",
   "excl.busy": "Ein Scan ist in der Warteschlange oder läuft. Speichern Sie erneut, wenn er beendet ist.",
   "results.excluded": "{n} Befund(e) an ausgeschlossenen Orten werden nicht gezählt.",
-  "results.excludedOverHalf": "Mehr als die Hälfte der Befunde der Repository-Scanner liegt an ausgeschlossenen Orten. Prüfen Sie die Orte.",
+  "results.excludedOverHalf": "{n} von {total} Befunden der Repository-Scanner liegen an ausgeschlossenen Orten. Wenn Sie absichtlich verwundbaren Code wie Testziele ausgeschlossen haben, ist das in Ordnung. Wenn nicht, prüfen Sie die Orte.",
   "results.excludedReturned": "{n} Befund(e) zählen wieder mit, weil ihr Ort nicht mehr ausgeschlossen ist."
 }

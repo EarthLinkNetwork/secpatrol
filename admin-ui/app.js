@@ -898,7 +898,7 @@
     return card(t('findings.list'), h('div', null,
       atLine ? h('p', { class: 'help', text: atLine }) : null,
       summary.problems.map(function (p) { return h('div', { class: 'alert warn' }, t('admin.results.problem.' + p)); }),
-      summary.excludedNotes && summary.excludedNotes.overHalf ? h('div', { class: 'alert warn' }, t('results.excludedOverHalf')) : null,
+      summary.excludedNotes && summary.excludedNotes.overHalf ? h('div', { class: 'alert warn' }, t('results.excludedOverHalf', { n: fmtNum(summary.excludedNotes.excluded), total: fmtNum(summary.excludedNotes.repoFindings) })) : null,
       summary.excludedNotes && summary.excludedNotes.returned > 0 ? h('div', { class: 'alert warn' }, t('results.excludedReturned', { n: fmtNum(summary.excludedNotes.returned) })) : null,
       summary.shown < summary.total ? h('div', { class: 'alert warn' }, t('admin.results.truncated', { shown: fmtNum(summary.shown), total: fmtNum(summary.total) })) : null,
       head, notes, listEl,

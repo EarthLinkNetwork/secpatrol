@@ -1396,6 +1396,6 @@
   "excl.saved": "Salvato. La prossima scansione usa le nuove posizioni.",
   "excl.busy": "Una scansione è in coda o in corso. Salva di nuovo quando termina.",
   "results.excluded": "{n} rilevamento/i nelle posizioni escluse non vengono contati.",
-  "results.excludedOverHalf": "Più della metà dei rilevamenti degli scanner del repository si trova in posizioni escluse. Controlla le posizioni.",
+  "results.excludedOverHalf": "{n} dei {total} rilevamenti degli scanner del repository si trovano in posizioni escluse. Se hai escluso codice volutamente vulnerabile, come i target di test, va bene così. Altrimenti, controlla le posizioni.",
   "results.excludedReturned": "{n} rilevamento/i tornano nel conteggio perché la loro posizione non è più esclusa."
 }

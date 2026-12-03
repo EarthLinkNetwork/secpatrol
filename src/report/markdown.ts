@@ -97,7 +97,9 @@ export function renderMarkdown(input: ReportInput): string {
     if (sm?.overHalf === true) {
       lines.push(
         `**注意 / Warning:** 外した件数 ${sm.excluded} は、repo を見る検査器の指摘 ${sm.repoFindings} 件の 50% を超えています / ` +
-          `excluded findings (${sm.excluded}) are more than half of the repo scanners' findings (${sm.repoFindings}).`,
+          `excluded findings (${sm.excluded}) are more than half of the repo scanners' findings (${sm.repoFindings}). ` +
+          'わざと脆弱にした試験用のコードなどを外しているなら、このままで構いません。そうでなければ、外した置き場を見直してください / ' +
+          'If you left out code that is weak on purpose, such as test targets, this is fine. If not, check the places.',
       );
       lines.push('');
     }

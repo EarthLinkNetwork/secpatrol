@@ -11,9 +11,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { parseConfig, getProfile, type Profile } from '../../src/config/schema.js';
-import { SCANNER_CMDS, realExecutor, targetGitDirs } from '../../src/core/exec.js';
+import { SCANNER_CMDS, SECPATROL_GITLEAKS_CONFIG, realExecutor, targetGitDirs } from '../../src/core/exec.js';
 import { BASE_ENV_PASSTHROUGH, buildScannerEnv, writeSafeDirectories } from '../../src/core/scanner-env.js';
 import type { ScannerId } from '../../src/core/pipeline.js';
 
@@ -589,6 +589,82 @@ describe.skipIf(!onPath('gitleaks') || !onPath('git'))('ADR-0010 part 2: real gi
       rmSync(repo, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it('the secpatrol config reports what the built-in rules report, minus only the whole character-set constants', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'secscan-alphabet-gl-'));
+    try {
+      const git = (...args: string[]) =>
+        spawnSync('git', ['-c', 'user.email=t@example.invalid', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], {
+          cwd: repo,
+          encoding: 'utf8',
+        });
+      git('init', '-q');
+      // the shape of src/admin/auth.ts TOKEN_ALPHABET, which generic-api-key flagged
+      writeFileSync(join(repo, 'alphabet.ts'), "const TOKEN_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';\n");
+      writeFileSync(join(repo, 'base64.ts'), "const API_KEY_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';\n");
+      // a key that only contains such a run must not be dropped (the match is on the whole secret)
+      writeFileSync(join(repo, 'mixed.ts'), "const api_key = '" + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' + "Xk9fQ2mZ7pL4wR8t';\n");
+      // a github-pat shaped value (dummy) must still be reported
+      writeFileSync(join(repo, 'config.js'), 'const githubToken = "ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8";\n');
+      git('add', '-A');
+      git('commit', '-q', '-m', 'init');
+      const res = await realExecutor(repo, realEnv()).run('gitleaks', profile());
+      expect(res.failedReason).toBeUndefined();
+      expect(res.ok).toBe(true);
+      const files = (JSON.parse(res.raw!) as Array<{ File: string }>).map((l) => l.File).sort();
+      expect(files).toContain('config.js');
+      // Which values the built-in rules flag depends on the gitleaks version (8.24.3 flags the
+      // alphabets and mixed.ts as generic-api-key; newer versions flag less). So compare against
+      // the same gitleaks with the built-in rules only: the allowlist may drop the whole
+      // character-set constants and nothing else.
+      const builtinCfg = join(repo, '..', `${basename(repo)}-builtin.toml`);
+      const builtinOut = join(repo, '..', `${basename(repo)}-builtin.json`);
+      writeFileSync(builtinCfg, '[extend]\nuseDefault = true\n');
+      const b = spawnSync('gitleaks', ['detect', '--no-banner', '--config', builtinCfg, '--source', repo, '--report-format', 'json', '--report-path', builtinOut], { encoding: 'utf8' });
+      try {
+        expect([0, 1]).toContain(b.status);
+        const builtin = (JSON.parse(readFileSync(builtinOut, 'utf8')) as Array<{ File: string }>).map((l) => l.File).sort();
+        expect(files).toEqual(builtin.filter((f) => f !== 'alphabet.ts' && f !== 'base64.ts'));
+      } finally {
+        rmSync(builtinCfg, { force: true });
+        rmSync(builtinOut, { force: true });
+      }
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+// Version independent: the allowlist regex itself (RE2 and JS read this pattern the same way).
+// The real-gitleaks test above only sees a broken anchor when the installed gitleaks's built-in
+// rules flag the mixed value (8.24.3 does, 8.30.1 does not).
+describe('secpatrol gitleaks config: the character-set allowlist matches whole alphabets only', () => {
+  const m = /^regexes = \['''(.*)'''\]$/m.exec(SECPATROL_GITLEAKS_CONFIG);
+  const re = new RegExp(m![1]!);
+  const run = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' + 'abcdefghijklmnopqrstuvwxyz' + '0123456789';
+  it('has exactly one allowlist regex, targeting the secret', () => {
+    expect(m).not.toBeNull();
+    expect(SECPATROL_GITLEAKS_CONFIG).toContain('regexTarget = "secret"');
+    expect(SECPATROL_GITLEAKS_CONFIG.match(/^regexes = /gm)).toHaveLength(1);
+  });
+  it.each([
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+    run,
+    run + '-_',
+    run + '+/',
+    '0123456789abcdefghijklmnopqrstuvwxyz',
+  ])('drops the alphabet %s', (v) => expect(re.test(v)).toBe(true));
+  it.each([
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789Xk9fQ2mZ7pL4wR8t',
+    'Xk9fQ2mZ7pL4wR8tABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+    'ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+    'ZYXWVUTSRQPONMLKJIHGFEDCBA9876543210',
+    'BACDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+    run + '+/x',
+    run + '-',
+    'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8',
+    '',
+  ])('keeps %s', (v) => expect(re.test(v)).toBe(false));
 });
 
 describe.skipIf(!onPath('zizmor'))('ADR-0010 part 2: real zizmor ignores the repo zizmor.yml', () => {

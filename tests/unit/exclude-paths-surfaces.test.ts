@@ -140,7 +140,9 @@ describe('admin results', () => {
   });
 
   it('carries the report notes (over half, lifted exclusions) and the page script shows them', () => {
-    expect(projectResults(stateDir, 'shop', NOW).summary.excludedNotes).toEqual({ overHalf: false, returned: 0 });
+    expect(projectResults(stateDir, 'shop', NOW).summary.excludedNotes).toEqual({ overHalf: false, returned: 0, excluded: 1, repoFindings: 2 });
+    // the over-half note carries the counts (n of total) and says a deliberate exclusion is fine
+    expect(APP_JS).toContain("t('results.excludedOverHalf', { n: fmtNum(summary.excludedNotes.excluded), total: fmtNum(summary.excludedNotes.repoFindings) })");
     for (const needle of ['excludedNotes.overHalf', 'results.excludedOverHalf', 'results.excludedReturned', "apiS('PATCH'", 'excl.save']) expect(APP_JS).toContain(needle);
   });
 

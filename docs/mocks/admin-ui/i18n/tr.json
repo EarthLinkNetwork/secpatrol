@@ -1396,6 +1396,6 @@
   "excl.saved": "Kaydedildi. Sonraki tarama yeni yerleri kullanır.",
   "excl.busy": "Bir tarama sırada bekliyor veya çalışıyor. Bittikten sonra yeniden kaydedin.",
   "results.excluded": "Hariç tutulan yerlerdeki {n} bulgu sayılmıyor.",
-  "results.excludedOverHalf": "Depo tarayıcılarının bulgularının yarısından fazlası hariç tutulan yerlerde. Yerleri kontrol edin.",
+  "results.excludedOverHalf": "Depo tarayıcılarının {total} bulgusundan {n} tanesi hariç tutulan yerlerde. Test hedefleri gibi bilerek zayıf bırakılmış kodu hariç tuttuysanız sorun yok. Aksi halde yerleri kontrol edin.",
   "results.excludedReturned": "{n} bulgu, yerleri artık hariç tutulmadığı için yeniden sayıma girdi."
 }

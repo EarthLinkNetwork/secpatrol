@@ -1396,6 +1396,6 @@
   "excl.saved": "Imehifadhiwa. Uchanganuzi unaofuata utatumia maeneo mapya.",
   "excl.busy": "Uchanganuzi uko kwenye foleni au unaendelea. Hifadhi tena ukiisha.",
   "results.excluded": "Matokeo {n} katika maeneo yaliyoachwa nje hayahesabiwi.",
-  "results.excludedOverHalf": "Zaidi ya nusu ya matokeo ya vichanganuzi vya hazina yako katika maeneo yaliyoachwa nje. Kagua maeneo.",
+  "results.excludedOverHalf": "{n} kati ya matokeo {total} ya vichanganuzi vya hazina yako katika maeneo yaliyoachwa nje. Ikiwa uliacha nje msimbo ulio dhaifu kwa makusudi, kama shabaha za majaribio, hii ni sawa. Ikiwa sivyo, kagua maeneo.",
   "results.excludedReturned": "Matokeo {n} yamerudi kwenye hesabu kwa sababu eneo lake halijaachwa nje tena."
 }

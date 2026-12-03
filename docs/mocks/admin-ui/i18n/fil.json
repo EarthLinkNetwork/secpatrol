@@ -1396,6 +1396,6 @@
   "excl.saved": "Na-save. Gagamitin ng susunod na scan ang mga bagong lugar.",
   "excl.busy": "May scan na nakapila o tumatakbo. Mag-save ulit kapag tapos na ito.",
   "results.excluded": "Hindi binibilang ang {n} natuklasan sa mga lugar na hindi isinasama.",
-  "results.excludedOverHalf": "Mahigit kalahati ng mga natuklasan ng mga repository scanner ay nasa mga lugar na hindi isinasama. Suriin ang mga lugar.",
+  "results.excludedOverHalf": "{n} sa {total} natuklasan ng mga repository scanner ay nasa mga lugar na hindi isinasama. Kung sinadya mong hindi isama ang code na mahina, gaya ng mga target ng pagsubok, ayos lang ito. Kung hindi, suriin ang mga lugar.",
   "results.excludedReturned": "Bumalik sa bilang ang {n} natuklasan dahil isinasama na muli ang kanilang lugar."
 }

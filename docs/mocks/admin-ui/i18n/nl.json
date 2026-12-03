@@ -1396,6 +1396,6 @@
   "excl.saved": "Opgeslagen. De volgende scan gebruikt de nieuwe plaatsen.",
   "excl.busy": "Er staat een scan in de wachtrij of er loopt er een. Sla opnieuw op als die klaar is.",
   "results.excluded": "{n} bevinding(en) op de uitgesloten plaatsen worden niet meegeteld.",
-  "results.excludedOverHalf": "Meer dan de helft van de bevindingen van de repositoryscanners staat op uitgesloten plaatsen. Controleer de plaatsen.",
+  "results.excludedOverHalf": "{n} van de {total} bevindingen van de repositoryscanners staan op uitgesloten plaatsen. Als u met opzet kwetsbare code hebt uitgesloten, zoals testdoelen, is dat in orde. Zo niet, controleer dan de plaatsen.",
   "results.excludedReturned": "{n} bevinding(en) tellen weer mee omdat hun plaats niet langer is uitgesloten."
 }

@@ -1396,6 +1396,6 @@
   "excl.saved": "Tersimpan. Pemindaian berikutnya memakai tempat yang baru.",
   "excl.busy": "Ada pemindaian dalam antrean atau sedang berjalan. Simpan lagi setelah selesai.",
   "results.excluded": "{n} temuan di tempat yang dikecualikan tidak dihitung.",
-  "results.excludedOverHalf": "Lebih dari separuh temuan dari pemindai repositori berada di tempat yang dikecualikan. Periksa tempat-tempatnya.",
+  "results.excludedOverHalf": "{n} dari {total} temuan pemindai repositori berada di tempat yang dikecualikan. Jika Anda mengecualikan kode yang sengaja dibuat lemah, seperti target pengujian, ini tidak masalah. Jika tidak, periksa tempat-tempatnya.",
   "results.excludedReturned": "{n} temuan kembali dihitung karena tempatnya tidak lagi dikecualikan."
 }

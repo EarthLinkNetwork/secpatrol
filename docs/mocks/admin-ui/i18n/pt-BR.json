@@ -1396,6 +1396,6 @@
   "excl.saved": "Salvo. A próxima varredura usa os novos locais.",
   "excl.busy": "Há uma varredura na fila ou em execução. Salve de novo quando ela terminar.",
   "results.excluded": "{n} achado(s) nos locais excluídos não são contados.",
-  "results.excludedOverHalf": "Mais da metade dos achados dos scanners do repositório está em locais excluídos. Verifique os locais.",
+  "results.excludedOverHalf": "{n} dos {total} achados dos scanners do repositório estão em locais excluídos. Se você excluiu de propósito código vulnerável, como alvos de teste, está tudo bem. Se não, verifique os locais.",
   "results.excludedReturned": "{n} achado(s) voltaram à contagem porque o local deles não está mais excluído."
 }

@@ -922,7 +922,7 @@ check that passes.
 | `excl.yamlHelp` | CI の検査は、このプロジェクトではなく、そのリポジトリの secscan.yaml を読みます。CI でも同じフォルダを除外するには、次の行を secscan.yaml に足してください。 |
 | `results.excluded` | 除外したフォルダの検出結果 {n} 件は数えていません。 |
 | `results.excludedReturned` | 除外の設定から外れたため、数に戻った検出結果が {n} 件あります。 |
-| `results.excludedOverHalf` | リポジトリを調べる検査ツールの検出結果の半分より多くが、除外したフォルダにあります。除外の設定を見直してください。 |
+| `results.excludedOverHalf` | リポジトリを調べる検査ツールの検出結果 {total} 件のうち {n} 件が、除外したフォルダにあります。わざと脆弱にした試験用のコードなどを外しているなら、このままで構いません。そうでなければ、除外したフォルダを見直してください。 |
 
 **Text, admin keys (Japanese of two existing keys; new keys in both).**
 

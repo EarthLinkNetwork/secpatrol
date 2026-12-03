@@ -1396,6 +1396,6 @@
   "excl.saved": "已儲存。下次掃描將使用新的位置。",
   "excl.busy": "有掃描正在排隊或執行中。請在結束後再儲存。",
   "results.excluded": "排除位置中的 {n} 個發現項目未計入。",
-  "results.excludedOverHalf": "儲存庫掃描器的發現項目中有一半以上位於排除的位置。請檢查這些位置。",
+  "results.excludedOverHalf": "儲存庫掃描器的 {total} 個發現項目中有 {n} 個位於排除的位置。如果您排除的是故意留有弱點的程式碼（例如測試目標），則沒有問題。否則，請檢查這些位置。",
   "results.excludedReturned": "有 {n} 個發現項目因其位置不再被排除而重新計入。"
 }

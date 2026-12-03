@@ -275,7 +275,7 @@ guarded('外した置き場', function () {
   D.profiles.forEach(function (p) {
     if (!p.excludedPaths) { add(s, el('p', 'muted', p.name + ': この版の報告には無い（古い版の報告）。')); return; }
     var sm = p.excludedPathsSummary;
-    if (sm && sm.overHalf) add(s, el('p', 'warn', p.name + ': 外した件数 ' + sm.excluded + ' が、repo を見る検査器の指摘 ' + sm.repoFindings + ' 件の半分を超えています。'));
+    if (sm && sm.overHalf) add(s, el('p', 'warn', p.name + ': 外した件数 ' + sm.excluded + ' が、repo を見る検査器の指摘 ' + sm.repoFindings + ' 件の半分を超えています。わざと脆弱にした試験用のコードなどを外しているなら、このままで構いません。そうでなければ、外した置き場を見直してください。'));
     if (sm && sm.returned > 0) add(s, el('p', 'warn', p.name + ': 外しを解いて穴に戻った件数 ' + sm.returned + '（「新しい」とは知らされていません）。'));
     if (!p.excludedPaths.length) { add(s, el('p', 'muted', p.name + ': 外す置き場の設定はありません。')); return; }
     add(s, el('h3', null, p.name));
