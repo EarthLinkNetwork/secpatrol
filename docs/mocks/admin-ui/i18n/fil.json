@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Setup ng GitHub Actions",
   "wiz.runnerSetupHelp": "Binabasa ng mga halimbawang workflow ang repository variable na SECPATROL_RUNS_ON. Itakda ito sa repository na nagpapatakbo ng workflow.",
-  "wiz.errRunnerLabelChars": "Mga Latin na titik (a–z, A–Z), numero, '.', '_' at '-' lang ang puwede sa mga label."
+  "wiz.errRunnerLabelChars": "Mga Latin na titik (a–z, A–Z), numero, '.', '_' at '-' lang ang puwede sa mga label.",
+  "excl.title": "Mga lugar na hindi isinasama",
+  "excl.help": "Ang mga natuklasan sa mga lugar na ito ay hindi binibilang na bukas at hindi nagpapadala ng abiso, pero nakalista pa rin sila kasama ang bilang sa ulat. Gamitin ito para sa test data, mga target sa pagtuturo at code ng iba na isinama.",
+  "excl.glob": "Lugar (glob)",
+  "excl.globHelp": "Isulat nang buo ang unang folder, saka * para sa iba, halimbawa tests/fixtures/*. Walang * bago ang unang /.",
+  "excl.reason": "Dahilan",
+  "excl.add": "Magdagdag ng lugar",
+  "excl.none": "Walang lugar na hindi isinasama.",
+  "excl.err": "Bawat lugar ay kailangan ng glob tulad ng folder/* (buong nakasulat ang unang folder, walang * bago ang unang /, hanggang 200 character) at ng dahilan (hanggang 200 character), at hanggang 50 lang ang puwede.",
+  "excl.counts": "{total} natuklasan, {n} bago",
+  "excl.yamlHelp": "Binabasa ng CI run ang sarili nitong secscan.yaml, hindi ang project na ito. Para hindi isama roon ang parehong mga lugar, idagdag ang mga linyang ito.",
+  "excl.save": "I-save",
+  "excl.saved": "Na-save. Gagamitin ng susunod na scan ang mga bagong lugar.",
+  "excl.busy": "May scan na nakapila o tumatakbo. Mag-save ulit kapag tapos na ito.",
+  "results.excluded": "Hindi binibilang ang {n} natuklasan sa mga lugar na hindi isinasama.",
+  "results.excludedOverHalf": "Mahigit kalahati ng mga natuklasan ng mga repository scanner ay nasa mga lugar na hindi isinasama. Suriin ang mga lugar.",
+  "results.excludedReturned": "Bumalik sa bilang ang {n} natuklasan dahil isinasama na muli ang kanilang lugar."
 }

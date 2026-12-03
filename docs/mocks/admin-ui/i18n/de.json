@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Einrichtung von GitHub Actions",
   "wiz.runnerSetupHelp": "Die Beispiel-Workflows lesen die Repository-Variable SECPATROL_RUNS_ON. Setzen Sie sie in dem Repository, das den Workflow ausführt.",
-  "wiz.errRunnerLabelChars": "Labels dürfen nur lateinische Buchstaben (a–z, A–Z), Ziffern, '.', '_' und '-' enthalten."
+  "wiz.errRunnerLabelChars": "Labels dürfen nur lateinische Buchstaben (a–z, A–Z), Ziffern, '.', '_' und '-' enthalten.",
+  "excl.title": "Ausgeschlossene Orte",
+  "excl.help": "Befunde an diesen Orten zählen nicht als offen und lösen keine Benachrichtigung aus, stehen aber weiterhin mit ihrer Anzahl im Bericht. Für Testdaten, Lernziele und eingebundenen Fremdcode gedacht.",
+  "excl.glob": "Ort (glob)",
+  "excl.globHelp": "Den ersten Ordner ausschreiben, dann * für den Rest, zum Beispiel tests/fixtures/*. Kein * vor dem ersten /.",
+  "excl.reason": "Grund",
+  "excl.add": "Ort hinzufügen",
+  "excl.none": "Kein Ort ist ausgeschlossen.",
+  "excl.err": "Jeder Ort braucht einen glob wie folder/* (erster Ordner ausgeschrieben, kein * vor dem ersten /, höchstens 200 Zeichen) und einen Grund (höchstens 200 Zeichen); es sind höchstens 50 Orte möglich.",
+  "excl.counts": "{total} Befund(e), {n} neu",
+  "excl.yamlHelp": "Ein CI-Lauf liest seine eigene secscan.yaml, nicht dieses Projekt. Um dort dieselben Orte auszuschließen, fügen Sie diese Zeilen hinzu.",
+  "excl.save": "Speichern",
+  "excl.saved": "Gespeichert. Der nächste Scan verwendet die neuen Orte.",
+  "excl.busy": "Ein Scan ist in der Warteschlange oder läuft. Speichern Sie erneut, wenn er beendet ist.",
+  "results.excluded": "{n} Befund(e) an ausgeschlossenen Orten werden nicht gezählt.",
+  "results.excludedOverHalf": "Mehr als die Hälfte der Befunde der Repository-Scanner liegt an ausgeschlossenen Orten. Prüfen Sie die Orte.",
+  "results.excludedReturned": "{n} Befund(e) zählen wieder mit, weil ihr Ort nicht mehr ausgeschlossen ist."
 }

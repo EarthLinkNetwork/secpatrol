@@ -355,7 +355,7 @@
     if (step === 2 && !w.scope.length) return t('easy.confirm.nothing');
     if (step === 2) {
       var rows = exclRows(w);
-      if (rows.length > 50 || rows.some(function (e) { return !exclGlobOk(e.glob) || !exclReasonOk(e.reason); })) return t('admin.excl.err');
+      if (rows.length > 50 || rows.some(function (e) { return !exclGlobOk(e.glob) || !exclReasonOk(e.reason); })) return t('excl.err');
     }
     return null;
   }
@@ -369,7 +369,7 @@
       if (f.indexOf('id') >= 0) return t('projects.errId');
       if (f.indexOf('components') >= 0) return t('wiz.errCompPath');
       if (f.indexOf('scope') >= 0) return t('easy.confirm.nothing');
-      if (f.indexOf('excludePaths') >= 0) return t('admin.excl.err');
+      if (f.indexOf('excludePaths') >= 0) return t('excl.err');
     }
     return t('admin.errInternal');
   }
@@ -470,16 +470,16 @@
       var rows = w.excludePaths.map(function (e) {
         return h('li', { class: 'wc' },
           h('div', { class: 'form-grid' },
-            field(t('admin.excl.glob'), input({ value: e.glob, placeholder: 'e2e-targets/*', spellcheck: 'false', oninput: function (ev) { e.glob = ev.target.value; } }), t('admin.excl.globHelp')),
-            field(t('admin.excl.reason'), input({ value: e.reason, maxlength: '200', oninput: function (ev) { e.reason = ev.target.value; } }))),
+            field(t('excl.glob'), input({ value: e.glob, placeholder: 'e2e-targets/*', spellcheck: 'false', oninput: function (ev) { e.glob = ev.target.value; } }), t('excl.globHelp')),
+            field(t('excl.reason'), input({ value: e.reason, maxlength: '200', oninput: function (ev) { e.reason = ev.target.value; } }))),
           h('div', { class: 'row' }, h('span', { class: 'grow' }),
             btn(t('common.remove'), function () { w.excludePaths = w.excludePaths.filter(function (x) { return x !== e; }); draw(); }, { kind: 'small danger' })));
       });
       return h('div', { class: 'subcard' },
-        h('h3', { text: t('admin.excl.title') }),
-        h('p', { class: 'help', text: t('admin.excl.help') }),
-        rows.length ? h('ul', { class: 'wc-list' }, rows) : h('p', { class: 'muted', text: t('admin.excl.none') }),
-        btn(t('admin.excl.add'), function () { w.excludePaths.push({ glob: '', reason: '' }); draw(); }));
+        h('h3', { text: t('excl.title') }),
+        h('p', { class: 'help', text: t('excl.help') }),
+        rows.length ? h('ul', { class: 'wc-list' }, rows) : h('p', { class: 'muted', text: t('excl.none') }),
+        btn(t('excl.add'), function () { w.excludePaths.push({ glob: '', reason: '' }); draw(); }));
     }
     function reviewStep() {
       var missing = [];
@@ -492,7 +492,7 @@
           [t('admin.wiz.source'), code(src.kind === 'url' ? src.url : src.path)],
           [t('projects.components'), w.components.length ? h('span', null, w.components.map(compChip)) : '—'],
           [t('admin.wiz.scope'), w.scope.length ? h('span', null, w.scope.map(function (id) { return h('span', { class: 'chip' }, t('easy.plan.' + id)); })) : '—'],
-          [t('admin.excl.title'), exclRows(w).length ? h('span', null, exclRows(w).map(function (e) { return h('span', { class: 'chip', text: e.glob }); })) : '—'],
+          [t('excl.title'), exclRows(w).length ? h('span', null, exclRows(w).map(function (e) { return h('span', { class: 'chip', text: e.glob }); })) : '—'],
         ]),
         h('div', { class: 'alert info' }, t('admin.wiz.notCovered')),
         toggle(t('wiz.runNow'), w.runNow, function (v) { w.runNow = v; }));
@@ -560,8 +560,8 @@
     return card(t('findings.list'), h('div', null,
       h('p', { class: 'help', text: t('admin.results.reportAt', { when: fmtDate(summary.reportAt) }) }),
       summary.problems.map(function (p) { return h('div', { class: 'alert warn' }, t('admin.results.problem.' + p)); }),
-      summary.excludedNotes && summary.excludedNotes.overHalf ? h('div', { class: 'alert warn' }, t('admin.results.excludedOverHalf')) : null,
-      summary.excludedNotes && summary.excludedNotes.returned > 0 ? h('div', { class: 'alert warn' }, t('admin.results.excludedReturned', { n: fmtNum(summary.excludedNotes.returned) })) : null,
+      summary.excludedNotes && summary.excludedNotes.overHalf ? h('div', { class: 'alert warn' }, t('results.excludedOverHalf')) : null,
+      summary.excludedNotes && summary.excludedNotes.returned > 0 ? h('div', { class: 'alert warn' }, t('results.excludedReturned', { n: fmtNum(summary.excludedNotes.returned) })) : null,
       summary.shown < summary.total ? h('div', { class: 'alert warn' }, t('admin.results.truncated', { shown: fmtNum(summary.shown), total: fmtNum(summary.total) })) : null,
       head, listEl,
       summary.ignored > 0 ? h('p', { class: 'help', text: t('admin.results.ignored', { n: fmtNum(summary.ignored) }) }) : null));
@@ -575,13 +575,13 @@
     /** ADR-0011: save the edited places of an existing project (PATCH; the server checks them again). */
     function exSave() {
       var rows = exEdit.filter(function (e) { return e.glob !== '' || e.reason !== ''; });
-      if (rows.length > 50 || rows.some(function (e) { return !exclGlobOk(e.glob) || !exclReasonOk(e.reason); })) { exErr = t('admin.excl.err'); draw(); return; }
+      if (rows.length > 50 || rows.some(function (e) { return !exclGlobOk(e.glob) || !exclReasonOk(e.reason); })) { exErr = t('excl.err'); draw(); return; }
       exBusy = true; exErr = null; draw();
       apiS('PATCH', '/api/projects/' + encodeURIComponent(id), { excludePaths: rows }).then(function (r) {
         exBusy = false;
         if (guard401(r)) return;
-        if (r.status === 200) { data.project = r.data.project; exEdit = null; toast(t('admin.excl.saved'), 'ok'); load(); return; }
-        exErr = r.status === 409 ? t('admin.excl.busy') : r.status === 400 ? t('admin.excl.err') : t('admin.errInternal');
+        if (r.status === 200) { data.project = r.data.project; exEdit = null; toast(t('excl.saved'), 'ok'); load(); return; }
+        exErr = r.status === 409 ? t('excl.busy') : r.status === 400 ? t('excl.err') : t('admin.errInternal');
         draw();
       });
     }
@@ -652,23 +652,23 @@
         var c = exCounts.filter(function (x) { return x.glob === e.glob; })[0];
         return h('li', { class: 'wc' },
           h('div', { class: 'form-grid' },
-            field(t('admin.excl.glob'), input({ value: e.glob, placeholder: 'e2e-targets/*', spellcheck: 'false', oninput: function (ev) { e.glob = ev.target.value; } }), t('admin.excl.globHelp')),
-            field(t('admin.excl.reason'), input({ value: e.reason, maxlength: '200', oninput: function (ev) { e.reason = ev.target.value; } }))),
+            field(t('excl.glob'), input({ value: e.glob, placeholder: 'e2e-targets/*', spellcheck: 'false', oninput: function (ev) { e.glob = ev.target.value; } }), t('excl.globHelp')),
+            field(t('excl.reason'), input({ value: e.reason, maxlength: '200', oninput: function (ev) { e.reason = ev.target.value; } }))),
           h('div', { class: 'row' },
-            c ? h('span', { class: 'chip', text: t('admin.excl.counts', { total: fmtNum(c.total), n: fmtNum(c.newCount) }) }) : null,
+            c ? h('span', { class: 'chip', text: t('excl.counts', { total: fmtNum(c.total), n: fmtNum(c.newCount) }) }) : null,
             h('span', { class: 'grow' }),
             btn(t('common.remove'), function () { exEdit = exEdit.filter(function (x) { return x !== e; }); draw(); }, { kind: 'small danger' })));
       });
-      wrap.appendChild(card(t('admin.excl.title'), h('div', null,
-        h('p', { class: 'help', text: t('admin.excl.help') }),
-        data.results && data.results.reportAt !== null ? h('p', { class: 'help', text: t('admin.results.excluded', { n: fmtNum(data.results.excluded) }) }) : null,
+      wrap.appendChild(card(t('excl.title'), h('div', null,
+        h('p', { class: 'help', text: t('excl.help') }),
+        data.results && data.results.reportAt !== null ? h('p', { class: 'help', text: t('results.excluded', { n: fmtNum(data.results.excluded) }) }) : null,
         exErr ? h('div', { class: 'alert warn' }, exErr) : null,
-        exRows.length ? h('ul', { class: 'wc-list' }, exRows) : h('p', { class: 'muted', text: t('admin.excl.none') }),
+        exRows.length ? h('ul', { class: 'wc-list' }, exRows) : h('p', { class: 'muted', text: t('excl.none') }),
         h('div', { class: 'row' },
-          btn(t('admin.excl.add'), function () { exEdit.push({ glob: '', reason: '' }); draw(); }),
-          btn(t('admin.excl.save'), exSave, { kind: 'primary', disabled: exBusy || busy })),
-        busy ? h('p', { class: 'help', text: t('admin.excl.busy') }) : null,
-        ex.length ? h('div', null, h('p', { class: 'help', text: t('admin.excl.yamlHelp') }), h('pre', { class: 'mono', text: exclYaml(ex) })) : null)));
+          btn(t('excl.add'), function () { exEdit.push({ glob: '', reason: '' }); draw(); }),
+          btn(t('excl.save'), exSave, { kind: 'primary', disabled: exBusy || busy })),
+        busy ? h('p', { class: 'help', text: t('excl.busy') }) : null,
+        ex.length ? h('div', null, h('p', { class: 'help', text: t('excl.yamlHelp') }), h('pre', { class: 'pre', text: exclYaml(ex) })) : null)));
     }
     draw();
     load();

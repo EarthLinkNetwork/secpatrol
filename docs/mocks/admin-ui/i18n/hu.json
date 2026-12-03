@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "GitHub Actions beállítása",
   "wiz.runnerSetupHelp": "A példa-munkafolyamatok a repository SECPATROL_RUNS_ON változóját olvassák. Állítsa be abban a repositoryban, amely a munkafolyamatot futtatja.",
-  "wiz.errRunnerLabelChars": "A címkék csak latin betűket (a–z, A–Z), számjegyeket, '.', '_' és '-' karaktert tartalmazhatnak."
+  "wiz.errRunnerLabelChars": "A címkék csak latin betűket (a–z, A–Z), számjegyeket, '.', '_' és '-' karaktert tartalmazhatnak.",
+  "excl.title": "Kihagyott helyek",
+  "excl.help": "Az ezeken a helyeken lévő találatok nem számítanak nyitottnak és nem küldenek értesítést, de a jelentésben továbbra is szerepelnek a számukkal. Tesztadatokhoz, oktatási célpontokhoz és beemelt külső kódhoz használja.",
+  "excl.glob": "Hely (glob)",
+  "excl.globHelp": "Az első mappát írja ki teljesen, utána * a többire, például tests/fixtures/*. Az első / előtt nem lehet *.",
+  "excl.reason": "Indok",
+  "excl.add": "Hely hozzáadása",
+  "excl.none": "Nincs kihagyott hely.",
+  "excl.err": "Minden helyhez kell egy folder/* formájú glob (az első mappa teljesen kiírva, az első / előtt nincs *, legfeljebb 200 karakter) és egy indok (legfeljebb 200 karakter), és legfeljebb 50 hely lehet.",
+  "excl.counts": "{total} találat, ebből {n} új",
+  "excl.yamlHelp": "A CI-futás a saját secscan.yaml fájlját olvassa, nem ezt a projektet. Ha ott is ki szeretné hagyni ugyanezeket a helyeket, adja hozzá ezeket a sorokat.",
+  "excl.save": "Mentés",
+  "excl.saved": "Mentve. A következő vizsgálat az új helyeket használja.",
+  "excl.busy": "Egy vizsgálat sorban áll vagy fut. Mentsen újra, ha befejeződött.",
+  "results.excluded": "A kihagyott helyeken lévő {n} találat nincs beszámítva.",
+  "results.excludedOverHalf": "A tároló-szkennerek találatainak több mint fele kihagyott helyeken van. Ellenőrizze a helyeket.",
+  "results.excludedReturned": "{n} találat visszakerült a számlálásba, mert a helye már nincs kihagyva."
 }

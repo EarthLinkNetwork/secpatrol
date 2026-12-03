@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Opsætning af GitHub Actions",
   "wiz.runnerSetupHelp": "Eksempel-workflowene læser repository-variablen SECPATROL_RUNS_ON. Angiv den i det repository, der kører workflowet.",
-  "wiz.errRunnerLabelChars": "Labels må kun indeholde latinske bogstaver (a–z, A–Z), tal, '.', '_' og '-'."
+  "wiz.errRunnerLabelChars": "Labels må kun indeholde latinske bogstaver (a–z, A–Z), tal, '.', '_' og '-'.",
+  "excl.title": "Udeladte steder",
+  "excl.help": "Fund på disse steder tælles ikke som åbne og sender ingen besked, men de står stadig i rapporten med deres antal. Brug det til testdata, undervisningsmål og indlejret kode fra andre.",
+  "excl.glob": "Sted (glob)",
+  "excl.globHelp": "Skriv den første mappe helt ud og derefter * for resten, for eksempel tests/fixtures/*. Ingen * før den første /.",
+  "excl.reason": "Begrundelse",
+  "excl.add": "Tilføj et sted",
+  "excl.none": "Ingen steder er udeladt.",
+  "excl.err": "Hvert sted kræver en glob som folder/* (den første mappe skrevet helt ud, ingen * før den første /, højst 200 tegn) og en begrundelse (højst 200 tegn), og der kan højst være 50.",
+  "excl.counts": "{total} fund, {n} nye",
+  "excl.yamlHelp": "En CI-kørsel læser sin egen secscan.yaml, ikke dette projekt. Tilføj disse linjer til den for at udelade de samme steder der.",
+  "excl.save": "Gem",
+  "excl.saved": "Gemt. Den næste scanning bruger de nye steder.",
+  "excl.busy": "En scanning er i kø eller kører. Gem igen, når den er færdig.",
+  "results.excluded": "{n} fund på de udeladte steder tælles ikke med.",
+  "results.excludedOverHalf": "Mere end halvdelen af fundene fra repository-scannerne ligger på udeladte steder. Kontrollér stederne.",
+  "results.excludedReturned": "{n} fund tælles med igen, fordi deres sted ikke længere er udeladt."
 }

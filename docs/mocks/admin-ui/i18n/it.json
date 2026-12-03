@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Configurazione di GitHub Actions",
   "wiz.runnerSetupHelp": "I workflow di esempio leggono la variabile del repository SECPATROL_RUNS_ON. Impostala nel repository che esegue il workflow.",
-  "wiz.errRunnerLabelChars": "Le etichette possono contenere solo lettere latine (a–z, A–Z), cifre, '.', '_' e '-'."
+  "wiz.errRunnerLabelChars": "Le etichette possono contenere solo lettere latine (a–z, A–Z), cifre, '.', '_' e '-'.",
+  "excl.title": "Posizioni escluse",
+  "excl.help": "I rilevamenti in queste posizioni non contano come aperti e non inviano notifiche, ma restano elencati con i loro conteggi nel report. Usalo per dati di test, bersagli didattici e codice di terze parti incluso.",
+  "excl.glob": "Posizione (glob)",
+  "excl.globHelp": "Scrivi per intero la prima cartella, poi * per il resto, ad esempio tests/fixtures/*. Nessun * prima del primo /.",
+  "excl.reason": "Motivo",
+  "excl.add": "Aggiungi posizione",
+  "excl.none": "Nessuna posizione è esclusa.",
+  "excl.err": "Ogni posizione richiede un glob come folder/* (prima cartella scritta per intero, nessun * prima del primo /, al massimo 200 caratteri) e un motivo (al massimo 200 caratteri), e possono essercene al massimo 50.",
+  "excl.counts": "{total} rilevamento/i, {n} nuovi",
+  "excl.yamlHelp": "Un'esecuzione CI legge il proprio secscan.yaml, non questo progetto. Per escludere lì le stesse posizioni, aggiungi queste righe.",
+  "excl.save": "Salva",
+  "excl.saved": "Salvato. La prossima scansione usa le nuove posizioni.",
+  "excl.busy": "Una scansione è in coda o in corso. Salva di nuovo quando termina.",
+  "results.excluded": "{n} rilevamento/i nelle posizioni escluse non vengono contati.",
+  "results.excludedOverHalf": "Più della metà dei rilevamenti degli scanner del repository si trova in posizioni escluse. Controlla le posizioni.",
+  "results.excludedReturned": "{n} rilevamento/i tornano nel conteggio perché la loro posizione non è più esclusa."
 }

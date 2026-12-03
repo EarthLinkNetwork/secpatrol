@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "GitHub Actions instellen",
   "wiz.runnerSetupHelp": "De voorbeeldworkflows lezen de repositoryvariabele SECPATROL_RUNS_ON. Stel die in in de repository die de workflow uitvoert.",
-  "wiz.errRunnerLabelChars": "Labels mogen alleen Latijnse letters (a–z, A–Z), cijfers, '.', '_' en '-' bevatten."
+  "wiz.errRunnerLabelChars": "Labels mogen alleen Latijnse letters (a–z, A–Z), cijfers, '.', '_' en '-' bevatten.",
+  "excl.title": "Uitgesloten plaatsen",
+  "excl.help": "Bevindingen op deze plaatsen tellen niet als openstaand en sturen geen melding, maar staan nog steeds met hun aantallen in het rapport. Gebruik het voor testdata, lesdoelen en meegeleverde code van anderen.",
+  "excl.glob": "Plaats (glob)",
+  "excl.globHelp": "Schrijf de eerste map volledig uit en daarna * voor de rest, bijvoorbeeld tests/fixtures/*. Geen * vóór de eerste /.",
+  "excl.reason": "Reden",
+  "excl.add": "Plaats toevoegen",
+  "excl.none": "Er is geen plaats uitgesloten.",
+  "excl.err": "Elke plaats heeft een glob nodig zoals folder/* (eerste map volledig uitgeschreven, geen * vóór de eerste /, hoogstens 200 tekens) en een reden (hoogstens 200 tekens), en er kunnen hoogstens 50 zijn.",
+  "excl.counts": "{total} bevinding(en), {n} nieuw",
+  "excl.yamlHelp": "Een CI-run leest zijn eigen secscan.yaml, niet dit project. Voeg deze regels daaraan toe om daar dezelfde plaatsen uit te sluiten.",
+  "excl.save": "Opslaan",
+  "excl.saved": "Opgeslagen. De volgende scan gebruikt de nieuwe plaatsen.",
+  "excl.busy": "Er staat een scan in de wachtrij of er loopt er een. Sla opnieuw op als die klaar is.",
+  "results.excluded": "{n} bevinding(en) op de uitgesloten plaatsen worden niet meegeteld.",
+  "results.excludedOverHalf": "Meer dan de helft van de bevindingen van de repositoryscanners staat op uitgesloten plaatsen. Controleer de plaatsen.",
+  "results.excludedReturned": "{n} bevinding(en) tellen weer mee omdat hun plaats niet langer is uitgesloten."
 }

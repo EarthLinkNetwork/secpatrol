@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "GitHub Actions -asetukset",
   "wiz.runnerSetupHelp": "Esimerkkityönkulut lukevat repositorion muuttujan SECPATROL_RUNS_ON. Aseta se repositorioon, jossa työnkulku ajetaan.",
-  "wiz.errRunnerLabelChars": "Tunnisteissa saa olla vain latinalaisia kirjaimia (a–z, A–Z), numeroita, '.', '_' ja '-'."
+  "wiz.errRunnerLabelChars": "Tunnisteissa saa olla vain latinalaisia kirjaimia (a–z, A–Z), numeroita, '.', '_' ja '-'.",
+  "excl.title": "Pois jätetyt paikat",
+  "excl.help": "Näiden paikkojen löydöksiä ei lasketa avoimiksi eikä niistä lähetetä ilmoituksia, mutta ne näkyvät yhä raportissa määrineen. Käytä testidatalle, opetuskohteille ja mukaan otetulle muiden koodille.",
+  "excl.glob": "Paikka (glob)",
+  "excl.globHelp": "Kirjoita ensimmäinen kansio kokonaan, sitten * lopuille, esimerkiksi tests/fixtures/*. Ei *-merkkiä ennen ensimmäistä /-merkkiä.",
+  "excl.reason": "Syy",
+  "excl.add": "Lisää paikka",
+  "excl.none": "Yhtään paikkaa ei ole jätetty pois.",
+  "excl.err": "Jokainen paikka tarvitsee globin kuten folder/* (ensimmäinen kansio kokonaan, ei *-merkkiä ennen ensimmäistä /-merkkiä, enintään 200 merkkiä) ja syyn (enintään 200 merkkiä), ja paikkoja voi olla enintään 50.",
+  "excl.counts": "{total} löydös(tä), {n} uutta",
+  "excl.yamlHelp": "CI-ajo lukee oman secscan.yaml-tiedostonsa, ei tätä projektia. Jos haluat jättää samat paikat pois myös siellä, lisää siihen nämä rivit.",
+  "excl.save": "Tallenna",
+  "excl.saved": "Tallennettu. Seuraava tarkistus käyttää uusia paikkoja.",
+  "excl.busy": "Tarkistus on jonossa tai käynnissä. Tallenna uudelleen, kun se on päättynyt.",
+  "results.excluded": "Pois jätettyjen paikkojen {n} löydöstä ei lasketa.",
+  "results.excludedOverHalf": "Yli puolet tietovaraston skannerien löydöksistä on pois jätetyissä paikoissa. Tarkista paikat.",
+  "results.excludedReturned": "{n} löydöstä palasi laskentaan, koska niiden paikkaa ei enää jätetä pois."
 }

@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Konfiguracja GitHub Actions",
   "wiz.runnerSetupHelp": "Przykładowe workflow odczytują zmienną repozytorium SECPATROL_RUNS_ON. Ustaw ją w repozytorium, które uruchamia workflow.",
-  "wiz.errRunnerLabelChars": "Etykiety mogą zawierać tylko litery łacińskie (a–z, A–Z), cyfry, '.', '_' i '-'."
+  "wiz.errRunnerLabelChars": "Etykiety mogą zawierać tylko litery łacińskie (a–z, A–Z), cyfry, '.', '_' i '-'.",
+  "excl.title": "Pominięte miejsca",
+  "excl.help": "Wykrycia w tych miejscach nie liczą się jako otwarte i nie wysyłają powiadomień, ale nadal są wymienione z liczbami w raporcie. Używaj do danych testowych, celów szkoleniowych i dołączonego cudzego kodu.",
+  "excl.glob": "Miejsce (glob)",
+  "excl.globHelp": "Wpisz pierwszy folder w całości, potem * dla reszty, na przykład tests/fixtures/*. Bez * przed pierwszym /.",
+  "excl.reason": "Powód",
+  "excl.add": "Dodaj miejsce",
+  "excl.none": "Żadne miejsce nie jest pominięte.",
+  "excl.err": "Każde miejsce wymaga globu w rodzaju folder/* (pierwszy folder wpisany w całości, bez * przed pierwszym /, najwyżej 200 znaków) i powodu (najwyżej 200 znaków), a miejsc może być najwyżej 50.",
+  "excl.counts": "Wykrycia: {total}, nowe: {n}",
+  "excl.yamlHelp": "Uruchomienie CI czyta własny plik secscan.yaml, nie ten projekt. Aby pominąć tam te same miejsca, dodaj do niego te wiersze.",
+  "excl.save": "Zapisz",
+  "excl.saved": "Zapisano. Następny skan użyje nowych miejsc.",
+  "excl.busy": "Skan czeka w kolejce lub trwa. Zapisz ponownie, gdy się zakończy.",
+  "results.excluded": "Niewliczone wykrycia w pominiętych miejscach: {n}.",
+  "results.excludedOverHalf": "Ponad połowa wykryć ze skanerów repozytorium znajduje się w pominiętych miejscach. Sprawdź miejsca.",
+  "results.excludedReturned": "Wykrycia ponownie wliczone, bo ich miejsce nie jest już pominięte: {n}."
 }

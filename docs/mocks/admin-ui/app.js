@@ -212,6 +212,13 @@ function makeData() {
         { id: 'staging', name: 'staging', label: 'staging', kind: 'existing', baseUrl: 'https://staging.acme-shop.example.com', allowlist: ['staging.acme-shop.example.com'], nonLocal: true, reason: 'Our own staging site', expiry: NOW + 80 * DAY, addedBy: 'Alex Morgan', components: ['web', 'api', 'ai'], authCred: 'c8', scanMode: 'passive' },
       ],
       tools: defaults(CATEGORIES),
+      // ADR-0011: places whose findings stay out of the open count. Reasons are data (typed by a person), not UI text.
+      excludePaths: [
+        { glob: 'e2e-targets/*', reason: 'Deliberately vulnerable apps for the DAST checks' },
+        { glob: 'tests/fixtures/*', reason: 'Fake keys and sample data for the unit tests' },
+      ],
+      // What the latest report says about them: findings in each place (and how many are new), the two notes.
+      excluded: { total: 19, byGlob: [{ glob: 'e2e-targets/*', total: 14, newCount: 3 }, { glob: 'tests/fixtures/*', total: 5, newCount: 0 }], overHalf: true, returned: 2 },
     },
     {
       id: 'acme-blog', description: 'Company blog (Go) on Azure', repo: 'https://git.example.com/acme-example/acme-blog.git', gitCred: 'c4', reportLang: 'ja',
@@ -401,6 +408,7 @@ const S = {
   selected: new Set(),
   projectTab: 'components',
   draft: null,
+  exEdit: null, // the places being edited on a project page (ADR-0011), saved by the card's own button
   runFilter: { project: '', status: '' },
   auditFilter: '',
   reportProject: 'acme-shop',
@@ -1092,7 +1100,7 @@ function screenProjects() {
 function newWizard(tplId) {
   const w = { step: 0, maxStep: 0, saved: NOW, id: '', description: '', srcType: 'repo', repo: '', localPath: '', gitCred: null, reportLang: S.locale,
     template: '', detected: false, hints: [], components: [], clouds: [], envs: [], dastNotWanted: false,
-    sched: { manual: false, cron: '0 3 * * *', tz: S.tz }, runner: { kind: 'github', labels: 'self-hosted, linux, x64' }, runNow: true, err: null };
+    sched: { manual: false, cron: '0 3 * * *', tz: S.tz }, runner: { kind: 'github', labels: 'self-hosted, linux, x64' }, runNow: true, excludePaths: [], err: null };
   if (tplId) { applyTemplate(w, tplId); w.step = 1; w.maxStep = 1; }
   return w;
 }
@@ -1119,7 +1127,7 @@ function wizToProject(w) {
   return { id: w.id, description: w.description.trim(), repo: w.srcType === 'repo' ? w.repo.trim() : w.localPath.trim(), gitCred: w.srcType === 'repo' ? w.gitCred : null, reportLang: w.reportLang,
     sourceCheck: null, dastNotWanted: w.dastNotWanted, manualOnly: w.sched.manual, runner: { kind: w.runner.kind, labels: runnerLabels(w.runner).join(', ') },
     components: w.components.map((c) => ({ name: c.name, path: c.path, langs: c.langs.slice(), framework: c.framework, deployedTo: (c.deployedTo || []).map((d) => Object.assign({}, d)) })),
-    clouds: deepCopy(w.clouds), envs: deepCopy(w.envs),
+    clouds: deepCopy(w.clouds), envs: deepCopy(w.envs), excludePaths: exclRows(w.excludePaths),
     tools: Object.fromEntries(CATEGORIES.map((c) => [c, c === 'ai' ? [] : ADAPTERS.filter((a) => a.cat === c && a.def).map((a) => a.id)])) };
 }
 function wizError(w, step) {
@@ -1134,6 +1142,7 @@ function wizError(w, step) {
     if (w.components.some((c) => !c.name.trim() || !c.path.trim())) return t('wiz.errCompPath');
     if (w.components.some((c) => !c.langs.length)) return t('wiz.errCompLang');
     if (new Set(w.components.map((c) => c.name.trim())).size !== w.components.length) return t('wiz.errCompDup');
+    if (exclError(w.excludePaths)) return t('excl.err');
   }
   if (step === 4 && !w.sched.manual && !parseCron(w.sched.cron)) return t('sched.errCron');
   if (step === 4) { const re = runnerError(w.runner); if (re) return re; }
@@ -1232,7 +1241,8 @@ function wizComponents(w) {
     w.hints.length ? h('p', null, h('span', { class: 'muted', text: t('wiz.providerHints') + ' ' }), w.hints.map((x) => h('span', { class: 'chip prov-' + x.provider, title: x.from }, provName(x.provider) + ' · ' + x.from))) : null,
     w.components.length ? h('ul', { class: 'wc-list' }, rows) : empty('wiz.noComponents'),
     btn(t('comp.add'), () => { w.components.push({ name: '', path: '', langs: [], framework: '', deployedTo: [], from: null }); render(); }),
-    h('p', { class: 'help', text: t('comp.notCoveredHelp') }));
+    h('p', { class: 'help', text: t('comp.notCoveredHelp') }),
+    exclBlock(w));
 }
 function wizClouds(w) {
   const used = Array.from(new Set(w.hints.map((x) => x.provider).concat(providersInUse(w))));
@@ -1331,6 +1341,7 @@ function wizReview(w) {
       [t('projects.repo'), p.repo ? code(p.repo) : '—'],
       [t('project.gitCred'), p.gitCred ? credLabel(p.gitCred) : t('common.none')],
       [t('projects.components'), p.components.length ? p.components.map((c) => h('span', { class: 'chip' }, c.name + ' · ' + c.langs.map(langName).join(', '))) : '—'],
+      [t('excl.title'), p.excludePaths.length ? h('span', null, p.excludePaths.map((x) => h('span', { class: 'chip', text: x.glob }))) : '—'],
       [t('projects.clouds'), p.clouds.length ? p.clouds.map((c) => h('span', { class: 'chip prov-' + c.provider }, c.id)) : t('common.none')],
       [t('projects.envs'), p.envs.length ? p.envs.map(envChip) : (p.dastNotWanted ? t('env.notWantedShort') : t('wiz.envNone'))],
       [t('nav.schedules'), w.sched.manual ? t('sched.manualOnly') : h('span', null, code(w.sched.cron), ' ', w.sched.tz)],
@@ -1357,6 +1368,81 @@ function wizCreate(w) {
   if (runFirst) runNow(p.id, 'full');
 }
 
+// ---------------------------------------------------------------- places kept out of the open count (ADR-0011)
+
+/** The glob rule of ADR-0011 decision 1: the first folder written out, then `*` (no `*` before the first `/`). */
+function exclGlobOk(g) {
+  if (typeof g !== 'string' || g === '' || g.length > 200) return false;
+  if (/[\0\r\n\\]/.test(g)) return false;
+  if (g.charAt(0) === '/' || g.indexOf('./') === 0) return false;
+  if (g.split('/').includes('..')) return false;
+  const i = g.indexOf('/');
+  return i > 0 && !g.slice(0, i).includes('*');
+}
+function exclReasonOk(r) { return typeof r === 'string' && r.trim() !== '' && r.length <= 200 && !/[\0\r\n]/.test(r); }
+/** The rows to keep: a row left empty on both sides is dropped, anything else is kept (and checked). */
+function exclRows(list) { return list.filter((x) => x.glob !== '' || x.reason !== '').map((x) => ({ glob: x.glob, reason: x.reason })); }
+function exclError(list) { const rows = exclRows(list); return rows.length > 50 || rows.some((x) => !exclGlobOk(x.glob) || !exclReasonOk(x.reason)); }
+/** The lines for the secscan.yaml of a CI run (the admin's own settings are not read there). */
+function exclYaml(list) {
+  return 'target:\n  exclude_paths:\n' + list.map((x) => '    - glob: ' + JSON.stringify(x.glob) + '\n      reason: ' + JSON.stringify(x.reason)).join('\n');
+}
+/** One row per place: glob and reason, the count chip of the latest report (project page only), remove. */
+function exclItems(list, counts, onRemove, ro) {
+  return list.map((x) => {
+    const c = counts.find((y) => y.glob === x.glob);
+    return h('li', { class: 'wc' },
+      h('div', { class: 'form-grid' },
+        field(t('excl.glob'), input({ value: x.glob, placeholder: 'e2e-targets/*', spellcheck: 'false', disabled: ro || null, oninput: (ev) => { x.glob = ev.target.value; } }), t('excl.globHelp')),
+        field(t('excl.reason'), input({ value: x.reason, maxlength: '200', disabled: ro || null, oninput: (ev) => { x.reason = ev.target.value; } }))),
+      h('div', { class: 'row' },
+        c ? h('span', { class: 'chip', text: t('excl.counts', { total: fmtNum(c.total), n: fmtNum(c.newCount) }) }) : null,
+        h('span', { class: 'grow' }),
+        btn(t('common.remove'), () => onRemove(x), { kind: 'small danger', disabled: ro || null })));
+  });
+}
+/** The block under the plan of the wizard (w = the advanced wizard or the plain-question one). */
+function exclBlock(w) {
+  const rows = exclItems(w.excludePaths, [], (x) => { w.excludePaths = w.excludePaths.filter((y) => y !== x); render(); });
+  return h('div', { class: 'subcard' },
+    h('h3', { text: t('excl.title') }),
+    h('p', { class: 'help', text: t('excl.help') }),
+    rows.length ? h('ul', { class: 'wc-list' }, rows) : h('p', { class: 'muted', text: t('excl.none') }),
+    btn(t('excl.add'), () => { w.excludePaths.push({ glob: '', reason: '' }); render(); }));
+}
+/** The card on the project page, with its own add and save (ADR-0011 decision 6), apart from the page-head save. */
+function exclCard(p, ro) {
+  const orig = project(p.id);
+  if (!S.exEdit || S.exEdit.id !== p.id) S.exEdit = { id: p.id, rows: deepCopy(orig.excludePaths || []), err: null };
+  const ed = S.exEdit;
+  const saved = orig.excludePaths || [];
+  const res = orig.excluded || null;
+  const busy = S.data.runs.some((r) => r.project === p.id && (r.status === 'running' || r.status === 'queued'));
+  const save = () => {
+    if (exclError(ed.rows)) { ed.err = t('excl.err'); render(); return; }
+    const rows = exclRows(ed.rows);
+    orig.excludePaths = rows;
+    if (S.draft && S.draft.id === p.id) S.draft.excludePaths = deepCopy(rows);
+    ed.rows = deepCopy(rows); ed.err = null;
+    addAudit('projects', 'audit.projectUpdated', p.id);
+    toast(t('excl.saved'), 'ok');
+    render();
+  };
+  const items = exclItems(ed.rows, res ? res.byGlob : [], (x) => { ed.rows = ed.rows.filter((y) => y !== x); render(); }, ro);
+  return card(t('excl.title'), h('div', null,
+    h('p', { class: 'help', text: t('excl.help') }),
+    res ? h('p', { class: 'help', text: t('results.excluded', { n: fmtNum(res.total) }) }) : null,
+    res && res.overHalf ? h('div', { class: 'alert warn' }, t('results.excludedOverHalf')) : null,
+    res && res.returned > 0 ? h('div', { class: 'alert warn' }, t('results.excludedReturned', { n: fmtNum(res.returned) })) : null,
+    ed.err ? h('div', { class: 'alert warn' }, ed.err) : null,
+    items.length ? h('ul', { class: 'wc-list' }, items) : h('p', { class: 'muted', text: t('excl.none') }),
+    h('div', { class: 'row' },
+      btn(t('excl.add'), () => { ed.rows.push({ glob: '', reason: '' }); render(); }, { perm: 'projects' }),
+      btn(t('excl.save'), save, { kind: 'primary', perm: 'projects', disabled: busy || null })),
+    busy ? h('p', { class: 'help', text: t('excl.busy') }) : null,
+    saved.length ? h('div', null, h('p', { class: 'help', text: t('excl.yamlHelp') }), h('pre', { class: 'pre' }, exclYaml(saved))) : null));
+}
+
 // ---------------------------------------------------------------- "Add project" in plain questions (ADR-0009 Amendment D)
 // The default way to add a project: one plain question per screen, no tool or category names. The answers build the
 // same project shape as the expert wizard (components, clouds, envs, schedule), and every answer can be changed later.
@@ -1370,7 +1456,7 @@ const EASY_WHEN = ['daily', 'weekly', 'manual'];
 
 function newEasy() {
   return { step: 0, what: ['site'], url: '', apiUrl: '', host: '', repo: '', linked: false, picked: '', detected: null,
-    where: [], whereFromCode: [], test: '', testUrl: '', cloudTestLater: true, links: {}, when: 'daily', runner: { kind: 'github', labels: 'self-hosted, linux, x64' }, checks: {}, err: null };
+    where: [], whereFromCode: [], test: '', testUrl: '', cloudTestLater: true, links: {}, when: 'daily', runner: { kind: 'github', labels: 'self-hosted, linux, x64' }, checks: {}, excludePaths: [], err: null };
 }
 /** A project id from the product URL: shop.example.com -> shop-example (letters, digits, dashes). */
 function easyId(e) {
@@ -1496,7 +1582,7 @@ function easyToProject(e) {
     return [c, defs];
   }));
   return { id, description: t('easy.descFrom', { host: hostOf(pub) || e.picked || id }), repo, gitCred, reportLang: S.locale, sourceCheck: null,
-    dastNotWanted: !envs.length, manualOnly: e.when === 'manual', runner: { kind: e.runner.kind, labels: runnerLabels(e.runner).join(', ') }, components: comps, clouds, envs, tools, createdEasy: true, testWish: e.test === 'local' && e.cloudTestLater };
+    dastNotWanted: !envs.length, manualOnly: e.when === 'manual', runner: { kind: e.runner.kind, labels: runnerLabels(e.runner).join(', ') }, components: comps, clouds, envs, tools, excludePaths: exclRows(e.excludePaths), createdEasy: true, testWish: e.test === 'local' && e.cloudTestLater };
 }
 
 function choiceCards(list, isOn, onPick, keyOf, multi) {
@@ -1597,6 +1683,7 @@ function screenEasy() {
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!e.checks[r.id], disabled: r.later || r.off || null, onchange: (ev) => { e.checks[r.id] = ev.target.checked; render(); } }),
           h('span', null, h('strong', { text: r.title }), r.later ? ' ' : '', r.later ? laterBadge() : null, h('br'), h('span', { class: 'help', text: r.help })))))),
       rows.length ? null : h('div', { class: 'alert warn' }, t('easy.confirm.nothing')),
+      exclBlock(e),
       h('fieldset', { class: 'checks kind' }, h('legend', { text: t('easy.when.q') }),
         EASY_WHEN.map((w) => h('label', { class: 'check' }, h('input', { type: 'radio', name: 'easywhen', checked: e.when === w, onchange: () => { e.when = w; render(); } }), h('span', { text: t('easy.when.' + w) })))),
       runnerChoice(e),
@@ -1620,6 +1707,7 @@ function screenEasy() {
 function easyCreate(e) {
   for (let i = 0; i < EASY_STEPS.length - 1; i++) { if (!easyApplies(e, EASY_STEPS[i])) continue; const err = easyError(e, i); if (err) { e.err = err; e.step = i; render(); return; } }
   { const re = runnerError(e.runner); if (re) { e.err = re; render(); return; } }
+  if (exclError(e.excludePaths)) { e.err = t('excl.err'); render(); return; }
   const p = easyToProject(e);
   S.data.projects.push(p);
   if (e.when !== 'manual') S.data.schedules.push({ id: 's' + (S.data.schedules.length + 10), project: p.id, type: 'full', cron: e.when === 'daily' ? '0 3 * * *' : '0 3 * * 1', tz: S.tz, enabled: true });
@@ -1710,6 +1798,7 @@ function screenProject(id) {
     dirty ? h('div', { class: 'notice' }, t('project.unsaved')) : null,
     ro ? h('div', { class: 'notice' }, t('perm.readOnly', { role: t('role.' + S.role) })) : null,
     plainSummaryCard(p, ro),
+    exclCard(p, ro),
     S.projAdvanced === p.id ? h('div', { class: 'grid2' }, setupStatusCard(p), trendCard(S.ptrend, { fixed: p.id })) : null,
     S.projAdvanced === p.id ? card(t('project.general'), h('div', { class: 'form-grid', id: 'project-general' },
       field(t('project.description'), input({ value: p.description || '', disabled: ro || null, oninput: (e) => { p.description = e.target.value; } })),

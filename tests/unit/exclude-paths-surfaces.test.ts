@@ -141,7 +141,7 @@ describe('admin results', () => {
 
   it('carries the report notes (over half, lifted exclusions) and the page script shows them', () => {
     expect(projectResults(stateDir, 'shop', NOW).summary.excludedNotes).toEqual({ overHalf: false, returned: 0 });
-    for (const needle of ['excludedNotes.overHalf', 'admin.results.excludedOverHalf', 'admin.results.excludedReturned', "apiS('PATCH'", 'admin.excl.save']) expect(APP_JS).toContain(needle);
+    for (const needle of ['excludedNotes.overHalf', 'results.excludedOverHalf', 'results.excludedReturned', "apiS('PATCH'", 'excl.save']) expect(APP_JS).toContain(needle);
   });
 
   it('is 0 / [] for a project that excludes nothing', async () => {
@@ -213,6 +213,6 @@ describe('admin project input and generated config', () => {
   });
 
   it('the wizard script has the same checks and sends the rows; the YAML for CI is built there', () => {
-    for (const needle of ['exclGlobOk', 'exclReasonOk', 'excludePaths: exclRows(w)', "t('admin.excl.err')", 'exclYaml(ex)']) expect(APP_JS).toContain(needle);
+    for (const needle of ['exclGlobOk', 'exclReasonOk', 'excludePaths: exclRows(w)', "t('excl.err')", 'exclYaml(ex)']) expect(APP_JS).toContain(needle);
   });
 });

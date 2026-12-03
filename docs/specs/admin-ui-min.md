@@ -141,7 +141,7 @@ mitigations are listed in Amendment E and in §3.5, §4 and §7.
   existing dashboard does, so `tsconfig.json` (`rootDir: src`) and `docker/Dockerfile` need no extra copy step. A
   script generates these modules from the source files; a test checks they are up to date.
 - The UI is a small hash-routed single page that builds the same DOM and class names as the mock (`h()` and the
-  helpers in `docs/mocks/admin-ui/app.js:465-662`), so the mock's `styles.css` applies unchanged (minus
+  helpers in `docs/mocks/admin-ui/app.js:473-670`), so the mock's `styles.css` applies unchanged (minus
   `.mock-banner` and `.mock-flag`).
 
 ### 3.2 Modules
@@ -197,7 +197,7 @@ file is written with mode 0600 and every directory with 0700. `/state` is never 
   no clone code of its own. For a path source, `repo.path` is the `realpath` checked in the wizard.
 - Scope (§5.1, step 3) maps to scanners: code bugs → `semgrep`; leaked secrets → `gitleaks`; used packages →
   `npm_audit`, `trivy_fs`; infrastructure code → `checkov`, `trivy_config`, `zizmor` (`ALL_SCANNERS`,
-  `src/init/wizard.ts:87`; mock mapping `docs/mocks/admin-ui/app.js:1489-1495`). Defaults come from
+  `src/init/wizard.ts:87`; mock mapping `docs/mocks/admin-ui/app.js:1575-1581`). Defaults come from
   `recommendScanners` (`src/init/wizard.ts:76`) over `detectProject` (`src/init/wizard.ts:35`).
 - `notify.github_issue.enabled: false` is always written explicitly (the schema default is `true`,
   `src/config/schema.ts:174`).
@@ -306,7 +306,7 @@ never executes repository content.
 | Login rate limit | Per email and per client address: 5 failures → locked for 60 s (`auth.errLocked`). Attempts on the same email or address run one after another (the check, scrypt and the count of one attempt end before the next one is checked), so attempts sent at the same time are counted too: of 30 sent at once, 5 are checked and 25 get 429. Unknown user and wrong password get the same message (`auth.errInvalid`) and the same timing, so accounts cannot be enumerated. Setup token attempts use the same limiter |
 | Path source | Relative to the scan-target root `/scan/target`. Reject absolute paths, `..` segments, NUL, and anything whose `realpath` is not inside `realpath('/scan/target')`. Symlinks are resolved before the check. Checked again right before each run (§3.5) |
 | URL source | `https:` only; no user info (`user@`, `user:pass@`), no query, no fragment; port 443 or none; at most 2048 characters. The host, whether an IP literal or a name, is refused unless every address it resolves to is public: no loopback, private (10/8, 172.16/12, 192.168/16, fc00::/7), link-local (169.254/16, fe80::/10), metadata (169.254.169.254, fd00:ec2::254), CGNAT (100.64/10), unspecified, multicast, or IPv4-mapped forms of these. Checked before the detection clone and before each run. Redirects are not followed. Cloned only through `buildCloneInvocation` (§3.5). DNS rebinding after the check is an accepted limit (§2.5) |
-| Project id | `/^[a-z0-9][a-z0-9-]{1,40}$/` (mock `wizSource`, `app.js:1169`), not `admin`; its profile `p-<id>` must not exist (§3.3) |
+| Project id | `/^[a-z0-9][a-z0-9-]{1,40}$/` (mock `wizSource`, `app.js:1178`), not `admin`; its profile `p-<id>` must not exist (§3.3) |
 | Output | The UI sets data with `textContent` only, never `innerHTML`. API responses are `application/json; charset=utf-8` |
 | Headers | `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'` (same intent as ADR-0008). `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` on API responses |
 | Request limits | JSON bodies up to 64 KiB; requests time out after 30 s |
@@ -320,13 +320,13 @@ never executes repository content.
 
 | Mock screen (`docs/mocks/admin-ui/app.js`) | Route | Kept | Removed |
 |---|---|---|---|
-| Shell `shell()` :643-660, `localePicker()` :639 | every signed-in route | topbar, brand, locale picker (en/ja), Sign out; nav Projects; signed-in-as, version | role switch and `.mock-flag`; nav Findings and Runs (next version), reports, tools, integrations, audit, settings, schedules, credentials, users |
-| First-run setup `screenSetup()` :718-762 | `#/setup` | all fields and checks, steps naming `docker compose logs admin`, `setup.alreadyDone` | `setup.mockHint`, `setup.mockReset`, `setup.showFresh` |
-| Login `screenLogin()` :668-716 | `#/login` | all fields, rate-limit note, link to setup | `auth.mockHint` |
-| Projects `screenProjects()` :1051-1088 | `#/projects` (landing page after login) | columns Project, Components, Open findings, Last run; `projects.add` | Cloud accounts, Test environments, drafts, templates, easy-wizard button |
-| Wizard `screenWizard()` :1142-1168, `WIZ_STEPS` :170 | `#/projects/new` | stepper, `.wiz-nav`; steps source (`wizSource` :1169), components (`wizComponents` :1195), scope (from `easyPlan` :1416, shown at :1590-1603) with the places kept out of the open count (ADR-0011), review (`wizReview` :1322), create (`wizCreate` :1345) with `wiz.runNow` | steps clouds, envs, schedule; git credential; templates; provider hints; save-and-exit; YAML preview is optional |
-| Project `screenProject()` :1681-1726 | `#/projects/:id` | header with `sched.runNow` and the state of the latest run (fixed codes of §3.5), severity tiles (from `screenOverview` :793-824, counted for this project only), findings list of the project with rows as in `screenFindings()` :2549-2621 (severity, title, location, new/existing mark); the card of the places kept out of the open count with its own add and save (ADR-0011 decision 6) | tabs, the page-head save/discard of the whole project, setup status, trend, danger zone, recent runs table, status tabs, filters, chips, bulk and row actions |
-| Runs, Findings, Finding (`runsTable()` :2450, `screenRun()` :2476, `screenFindings()`, `screenFinding()` :2728) | none | — | whole screens (next version) |
+| Shell `shell()` :651-668, `localePicker()` :647 | every signed-in route | topbar, brand, locale picker (en/ja), Sign out; nav Projects; signed-in-as, version | role switch and `.mock-flag`; nav Findings and Runs (next version), reports, tools, integrations, audit, settings, schedules, credentials, users |
+| First-run setup `screenSetup()` :726-770 | `#/setup` | all fields and checks, steps naming `docker compose logs admin`, `setup.alreadyDone` | `setup.mockHint`, `setup.mockReset`, `setup.showFresh` |
+| Login `screenLogin()` :676-724 | `#/login` | all fields, rate-limit note, link to setup | `auth.mockHint` |
+| Projects `screenProjects()` :1059-1096 | `#/projects` (landing page after login) | columns Project, Components, Open findings, Last run; `projects.add` | Cloud accounts, Test environments, drafts, templates, easy-wizard button |
+| Wizard `screenWizard()` :1151-1177, `WIZ_STEPS` :170 | `#/projects/new` | stepper, `.wiz-nav`; steps source (`wizSource` :1178), components (`wizComponents` :1204), scope (from `easyPlan` :1502, shown at :1676-1690) with the places kept out of the open count (ADR-0011, mock `exclBlock` :1405), review (`wizReview` :1332), create (`wizCreate` :1356) with `wiz.runNow` | steps clouds, envs, schedule; git credential; templates; provider hints; save-and-exit; YAML preview is optional |
+| Project `screenProject()` :1769-1815 | `#/projects/:id` | header with `sched.runNow` and the state of the latest run (fixed codes of §3.5), severity tiles (from `screenOverview` :801-832, counted for this project only), findings list of the project with rows as in `screenFindings()` :2638-2710 (severity, title, location, new/existing mark); the card of the places kept out of the open count with its own add and save (ADR-0011 decision 6, mock `exclCard` :1414; the mock has no results list on this page, so it shows the two notes `results.excludedOverHalf` and `results.excludedReturned` in this card, while the product shows them in the results card as ADR-0011 places them with the results) | tabs, the page-head save/discard of the whole project, setup status, trend, danger zone, recent runs table, status tabs, filters, chips, bulk and row actions |
+| Runs, Findings, Finding (`runsTable()` :2539, `screenRun()` :2565, `screenFindings()`, `screenFinding()` :2817) | none | — | whole screens (next version) |
 
 Wizard steps in this version:
 
@@ -336,7 +336,7 @@ Wizard steps in this version:
    languages); errors `wiz.errNoComponents`, `wiz.errCompPath`, `wiz.errCompLang`, `wiz.errCompDup`.
 3. **Scope** — `ul.plan-list` with `easy.plan.codeBugs`, `easy.plan.leaks`, `easy.plan.parts`,
    `easy.plan.infraCode`; defaults from `recommendScanners`; `easy.confirm.nothing` when none is selected. Below
-   the plan, the places kept out of the open count (ADR-0011): rows of glob and reason, `admin.excl.add`.
+   the plan, the places kept out of the open count (ADR-0011): rows of glob and reason, `excl.add`.
 4. **Review** — `kv` of id, source, components, scope, places kept out (`—` when none, ADR-0011); "not covered in this version" notes for cloud, DAST and
    schedule; `wiz.runNow` toggle.
 5. **Create** — `POST /api/projects`, then go to `#/projects/:id`, show `wiz.created`, and start the scan if
@@ -348,7 +348,7 @@ Wizard steps in this version:
   for the keys used by the kept elements above, copied verbatim (the same text as the mock). Keys the mock does
   not have (admin API reason codes, "not covered in this version") are added to both catalogs. A test fails if a
   key exists in one catalog only.
-- Interpolation `{name}` as in the mock `t(key, vars)` (`app.js:424`).
+- Interpolation `{name}` as in the mock `t(key, vars)` (`app.js:432`).
 - The first locale comes from `navigator.languages` and is stored in `localStorage` key
   `secpatrol-admin.locale`; it sets `<html lang>` and `document.title`.
 - Mock-only strings (`mock.*`, `auth.mockHint`, `setup.mockHint`, `setup.mockReset`, `setup.showFresh`,

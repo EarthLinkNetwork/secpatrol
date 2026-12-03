@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Nastavenie GitHub Actions",
   "wiz.runnerSetupHelp": "Ukážkové workflow čítajú premennú repozitára SECPATROL_RUNS_ON. Nastavte ju v repozitári, v ktorom workflow beží.",
-  "wiz.errRunnerLabelChars": "Štítky môžu obsahovať iba latinské písmená (a–z, A–Z), číslice, '.', '_' a '-'."
+  "wiz.errRunnerLabelChars": "Štítky môžu obsahovať iba latinské písmená (a–z, A–Z), číslice, '.', '_' a '-'.",
+  "excl.title": "Vynechané miesta",
+  "excl.help": "Nálezy na týchto miestach sa nepočítajú ako otvorené a neposielajú upozornenia, no zostávajú v prehľade so svojimi počtami. Použite pre testovacie dáta, výučbové ciele a prevzatý cudzí kód.",
+  "excl.glob": "Miesto (glob)",
+  "excl.globHelp": "Napíšte prvý priečinok celý, potom * pre zvyšok, napríklad tests/fixtures/*. Žiadna * pred prvým /.",
+  "excl.reason": "Dôvod",
+  "excl.add": "Pridať miesto",
+  "excl.none": "Žiadne miesto nie je vynechané.",
+  "excl.err": "Každé miesto potrebuje glob ako folder/* (prvý priečinok napísaný celý, žiadna * pred prvým /, najviac 200 znakov) a dôvod (najviac 200 znakov) a miest môže byť najviac 50.",
+  "excl.counts": "{total} nález(ov), {n} nových",
+  "excl.yamlHelp": "Beh CI číta vlastný secscan.yaml, nie tento projekt. Ak tam chcete vynechať tie isté miesta, pridajte doň tieto riadky.",
+  "excl.save": "Uložiť",
+  "excl.saved": "Uložené. Ďalšia kontrola použije nové miesta.",
+  "excl.busy": "Kontrola čaká v rade alebo beží. Uložte znova, keď skončí.",
+  "results.excluded": "{n} nález(ov) na vynechaných miestach sa nepočíta.",
+  "results.excludedOverHalf": "Viac ako polovica nálezov zo skenerov repozitára je na vynechaných miestach. Skontrolujte miesta.",
+  "results.excludedReturned": "{n} nález(ov) sa vrátilo do počtu, pretože ich miesto už nie je vynechané."
 }

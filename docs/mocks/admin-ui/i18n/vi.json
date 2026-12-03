@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Thiết lập GitHub Actions",
   "wiz.runnerSetupHelp": "Các workflow mẫu đọc biến SECPATROL_RUNS_ON của repository. Hãy đặt biến này trong repository chạy workflow.",
-  "wiz.errRunnerLabelChars": "Nhãn chỉ được chứa chữ cái Latinh (a–z, A–Z), chữ số, '.', '_' và '-'."
+  "wiz.errRunnerLabelChars": "Nhãn chỉ được chứa chữ cái Latinh (a–z, A–Z), chữ số, '.', '_' và '-'.",
+  "excl.title": "Vị trí bị loại trừ",
+  "excl.help": "Phát hiện ở các vị trí này không được tính là còn mở và không gửi thông báo, nhưng vẫn được liệt kê cùng số lượng trong báo cáo. Dùng cho dữ liệu kiểm thử, mục tiêu giảng dạy và mã của bên khác được đưa vào.",
+  "excl.glob": "Vị trí (glob)",
+  "excl.globHelp": "Viết đầy đủ thư mục đầu tiên, rồi dùng * cho phần còn lại, ví dụ tests/fixtures/*. Không có * trước dấu / đầu tiên.",
+  "excl.reason": "Lý do",
+  "excl.add": "Thêm vị trí",
+  "excl.none": "Không có vị trí nào bị loại trừ.",
+  "excl.err": "Mỗi vị trí cần một glob như folder/* (thư mục đầu tiên viết đầy đủ, không có * trước dấu / đầu tiên, tối đa 200 ký tự) và một lý do (tối đa 200 ký tự), và có tối đa 50 vị trí.",
+  "excl.counts": "{total} phát hiện, {n} mới",
+  "excl.yamlHelp": "Lần chạy CI đọc secscan.yaml của chính nó, không phải dự án này. Để loại trừ cùng các vị trí ở đó, hãy thêm các dòng này vào.",
+  "excl.save": "Lưu",
+  "excl.saved": "Đã lưu. Lần quét tiếp theo dùng các vị trí mới.",
+  "excl.busy": "Có lần quét đang chờ hoặc đang chạy. Hãy lưu lại sau khi nó kết thúc.",
+  "results.excluded": "{n} phát hiện ở các vị trí bị loại trừ không được tính.",
+  "results.excludedOverHalf": "Hơn một nửa số phát hiện từ các trình quét kho mã nằm ở vị trí bị loại trừ. Hãy kiểm tra các vị trí.",
+  "results.excludedReturned": "{n} phát hiện đã được tính lại vì vị trí của chúng không còn bị loại trừ."
 }

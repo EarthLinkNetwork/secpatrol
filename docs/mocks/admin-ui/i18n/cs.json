@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Nastavení GitHub Actions",
   "wiz.runnerSetupHelp": "Ukázkové workflow čtou proměnnou repozitáře SECPATROL_RUNS_ON. Nastavte ji v repozitáři, ve kterém workflow běží.",
-  "wiz.errRunnerLabelChars": "Štítky smí obsahovat jen latinková písmena (a–z, A–Z), číslice, '.', '_' a '-'."
+  "wiz.errRunnerLabelChars": "Štítky smí obsahovat jen latinková písmena (a–z, A–Z), číslice, '.', '_' a '-'.",
+  "excl.title": "Vynechaná místa",
+  "excl.help": "Nálezy v těchto místech se nepočítají jako otevřené a neposílají upozornění, ale zůstávají v přehledu se svými počty. Použijte pro testovací data, výukové cíle a převzatý cizí kód.",
+  "excl.glob": "Místo (glob)",
+  "excl.globHelp": "Napište první složku celou, pak * pro zbytek, například tests/fixtures/*. Žádná * před prvním /.",
+  "excl.reason": "Důvod",
+  "excl.add": "Přidat místo",
+  "excl.none": "Žádné místo není vynecháno.",
+  "excl.err": "Každé místo potřebuje glob jako folder/* (první složka napsaná celá, žádná * před prvním /, nejvýše 200 znaků) a důvod (nejvýše 200 znaků) a míst může být nejvýše 50.",
+  "excl.counts": "{total} nález(ů), {n} nových",
+  "excl.yamlHelp": "Běh CI čte vlastní secscan.yaml, ne tento projekt. Chcete-li tam vynechat stejná místa, přidejte do něj tyto řádky.",
+  "excl.save": "Uložit",
+  "excl.saved": "Uloženo. Příští kontrola použije nová místa.",
+  "excl.busy": "Kontrola čeká ve frontě nebo běží. Uložte znovu, až skončí.",
+  "results.excluded": "{n} nález(ů) ve vynechaných místech se nepočítá.",
+  "results.excludedOverHalf": "Více než polovina nálezů ze skenerů repozitáře je ve vynechaných místech. Zkontrolujte místa.",
+  "results.excludedReturned": "{n} nález(ů) se vrátilo do počtu, protože jejich místo už není vynecháno."
 }

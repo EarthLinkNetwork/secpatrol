@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Configuration de GitHub Actions",
   "wiz.runnerSetupHelp": "Les workflows d'exemple lisent la variable de dépôt SECPATROL_RUNS_ON. Définissez-la dans le dépôt qui exécute le workflow.",
-  "wiz.errRunnerLabelChars": "Les étiquettes ne peuvent contenir que des lettres latines (a–z, A–Z), des chiffres, '.', '_' et '-'."
+  "wiz.errRunnerLabelChars": "Les étiquettes ne peuvent contenir que des lettres latines (a–z, A–Z), des chiffres, '.', '_' et '-'.",
+  "excl.title": "Emplacements exclus",
+  "excl.help": "Les constats de ces emplacements ne comptent pas comme ouverts et n’envoient aucune notification, mais restent listés avec leurs nombres dans le rapport. À utiliser pour les données de test, les cibles pédagogiques et le code tiers intégré.",
+  "excl.glob": "Emplacement (glob)",
+  "excl.globHelp": "Écrivez le premier dossier en entier, puis * pour le reste, par exemple tests/fixtures/*. Pas de * avant le premier /.",
+  "excl.reason": "Motif",
+  "excl.add": "Ajouter un emplacement",
+  "excl.none": "Aucun emplacement n’est exclu.",
+  "excl.err": "Chaque emplacement nécessite un glob comme folder/* (premier dossier écrit en entier, pas de * avant le premier /, 200 caractères au plus) et un motif (200 caractères au plus), et il peut y en avoir 50 au plus.",
+  "excl.counts": "{total} constat(s), dont {n} nouveau(x)",
+  "excl.yamlHelp": "Une exécution CI lit son propre secscan.yaml, pas ce projet. Pour y exclure les mêmes emplacements, ajoutez-y ces lignes.",
+  "excl.save": "Enregistrer",
+  "excl.saved": "Enregistré. La prochaine analyse utilise les nouveaux emplacements.",
+  "excl.busy": "Une analyse est en file d’attente ou en cours. Enregistrez à nouveau quand elle est terminée.",
+  "results.excluded": "{n} constat(s) dans les emplacements exclus ne sont pas comptés.",
+  "results.excludedOverHalf": "Plus de la moitié des constats des scanners du dépôt se trouvent dans des emplacements exclus. Vérifiez les emplacements.",
+  "results.excludedReturned": "{n} constat(s) sont de nouveau comptés, car leur emplacement n’est plus exclu."
 }

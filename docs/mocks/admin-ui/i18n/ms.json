@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Persediaan GitHub Actions",
   "wiz.runnerSetupHelp": "Aliran kerja contoh membaca pemboleh ubah repositori SECPATROL_RUNS_ON. Tetapkannya dalam repositori yang menjalankan aliran kerja itu.",
-  "wiz.errRunnerLabelChars": "Label hanya boleh mengandungi huruf Latin (a–z, A–Z), digit, '.', '_' dan '-'."
+  "wiz.errRunnerLabelChars": "Label hanya boleh mengandungi huruf Latin (a–z, A–Z), digit, '.', '_' dan '-'.",
+  "excl.title": "Tempat yang dikecualikan",
+  "excl.help": "Penemuan di tempat ini tidak dikira sebagai terbuka dan tidak menghantar notis, tetapi masih disenaraikan bersama kiraannya dalam laporan. Gunakan untuk data ujian, sasaran pengajaran dan kod pihak lain yang disertakan.",
+  "excl.glob": "Tempat (glob)",
+  "excl.globHelp": "Tulis folder pertama sepenuhnya, kemudian * untuk selebihnya, contohnya tests/fixtures/*. Tiada * sebelum / pertama.",
+  "excl.reason": "Sebab",
+  "excl.add": "Tambah tempat",
+  "excl.none": "Tiada tempat dikecualikan.",
+  "excl.err": "Setiap tempat memerlukan glob seperti folder/* (folder pertama ditulis sepenuhnya, tiada * sebelum / pertama, maksimum 200 aksara) dan sebab (maksimum 200 aksara), dan boleh ada maksimum 50.",
+  "excl.counts": "{total} penemuan, {n} baharu",
+  "excl.yamlHelp": "Larian CI membaca secscan.yaml sendiri, bukan projek ini. Untuk mengecualikan tempat yang sama di sana, tambah baris ini kepadanya.",
+  "excl.save": "Simpan",
+  "excl.saved": "Disimpan. Imbasan seterusnya menggunakan tempat baharu.",
+  "excl.busy": "Imbasan sedang menunggu atau berjalan. Simpan semula selepas ia tamat.",
+  "results.excluded": "{n} penemuan di tempat yang dikecualikan tidak dikira.",
+  "results.excludedOverHalf": "Lebih separuh penemuan daripada pengimbas repositori berada di tempat yang dikecualikan. Semak tempat tersebut.",
+  "results.excludedReturned": "{n} penemuan kembali dikira kerana tempatnya tidak lagi dikecualikan."
 }

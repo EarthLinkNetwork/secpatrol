@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "GitHub Actions kurulumu",
   "wiz.runnerSetupHelp": "Örnek iş akışları, deponun SECPATROL_RUNS_ON değişkenini okur. Bunu iş akışını çalıştıran depoda ayarlayın.",
-  "wiz.errRunnerLabelChars": "Etiketler yalnızca Latin harfleri (a–z, A–Z), rakam, '.', '_' ve '-' içerebilir."
+  "wiz.errRunnerLabelChars": "Etiketler yalnızca Latin harfleri (a–z, A–Z), rakam, '.', '_' ve '-' içerebilir.",
+  "excl.title": "Hariç tutulan yerler",
+  "excl.help": "Bu yerlerdeki bulgular açık sayılmaz ve bildirim göndermez, ancak raporda sayılarıyla birlikte listelenmeye devam eder. Test verileri, eğitim hedefleri ve projeye dahil edilmiş başkalarının kodu için kullanın.",
+  "excl.glob": "Yer (glob)",
+  "excl.globHelp": "İlk klasörü tam yazın, ardından geri kalanı için * kullanın, örneğin tests/fixtures/*. İlk / işaretinden önce * olmaz.",
+  "excl.reason": "Gerekçe",
+  "excl.add": "Yer ekle",
+  "excl.none": "Hariç tutulan yer yok.",
+  "excl.err": "Her yer için folder/* gibi bir glob (ilk klasör tam yazılmış, ilk / işaretinden önce * yok, en fazla 200 karakter) ve bir gerekçe (en fazla 200 karakter) gerekir; en fazla 50 yer olabilir.",
+  "excl.counts": "{total} bulgu, {n} yeni",
+  "excl.yamlHelp": "Bir CI çalıştırması bu projeyi değil, kendi secscan.yaml dosyasını okur. Aynı yerleri orada da hariç tutmak için bu satırları ekleyin.",
+  "excl.save": "Kaydet",
+  "excl.saved": "Kaydedildi. Sonraki tarama yeni yerleri kullanır.",
+  "excl.busy": "Bir tarama sırada bekliyor veya çalışıyor. Bittikten sonra yeniden kaydedin.",
+  "results.excluded": "Hariç tutulan yerlerdeki {n} bulgu sayılmıyor.",
+  "results.excludedOverHalf": "Depo tarayıcılarının bulgularının yarısından fazlası hariç tutulan yerlerde. Yerleri kontrol edin.",
+  "results.excludedReturned": "{n} bulgu, yerleri artık hariç tutulmadığı için yeniden sayıma girdi."
 }

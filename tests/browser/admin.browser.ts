@@ -556,7 +556,7 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
     await page.locator('dl.kv').waitFor();
     const dts = await page.locator('dl.kv dt').allInnerTexts();
     // The last row is the places kept out of the open count (ADR-0011); the wizard sets none here.
-    expect(dts).toEqual([t('projects.id'), t('admin.wiz.source'), t('projects.components'), t('admin.wiz.scope'), t('admin.excl.title')]);
+    expect(dts).toEqual([t('projects.id'), t('admin.wiz.source'), t('projects.components'), t('admin.wiz.scope'), t('excl.title')]);
     expect(await page.locator('dl.kv dd').allInnerTexts()).toEqual([PROJECT_ID, '.', expect.any(String), t('easy.plan.leaks'), '—']);
     await kept('.alert.info', 'admin.wiz.notCovered');
     await kept('label.toggle', 'wiz.runNow');
@@ -623,11 +623,11 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
     // The mock's save is the page-head bar that saves the whole edited project: gone. The card of the
     // places kept out of the open count (ADR-0011 decision 6) has its own save button with the same text.
     await removedText('common.save', 'main .page-head');
-    expect(await page.locator('main .card h2, main .card h3').allInnerTexts()).toContain(t('admin.excl.title'));
+    expect(await page.locator('main .card h2, main .card h3').allInnerTexts()).toContain(t('excl.title'));
     // As strong as before: the one button with the save text in main is the card's own.
     const saves = page.locator('main button', { hasText: mt('common.save') });
     expect(await saves.count()).toBe(1);
-    expect(await saves.locator('xpath=ancestor::section[contains(concat(" ", @class, " "), " card ")]//h2').innerText()).toBe(t('admin.excl.title'));
+    expect(await saves.locator('xpath=ancestor::section[contains(concat(" ", @class, " "), " card ")]//h2').innerText()).toBe(t('excl.title'));
     await checkShell();
     await shot('project');
 

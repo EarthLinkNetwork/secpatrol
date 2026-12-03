@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Mipangilio ya GitHub Actions",
   "wiz.runnerSetupHelp": "Mitiririko ya kazi ya mfano husoma kigezo cha repository SECPATROL_RUNS_ON. Kiweke kwenye repository inayoendesha mtiririko wa kazi.",
-  "wiz.errRunnerLabelChars": "Lebo zinaweza kuwa na herufi za Kilatini (a–z, A–Z), tarakimu, '.', '_' na '-' pekee."
+  "wiz.errRunnerLabelChars": "Lebo zinaweza kuwa na herufi za Kilatini (a–z, A–Z), tarakimu, '.', '_' na '-' pekee.",
+  "excl.title": "Maeneo yaliyoachwa nje",
+  "excl.help": "Matokeo katika maeneo haya hayahesabiwi kuwa wazi na hayatumi arifa, lakini bado yanaorodheshwa pamoja na idadi yake katika ripoti. Tumia kwa data ya majaribio, malengo ya kufundishia na msimbo wa wengine uliojumuishwa.",
+  "excl.glob": "Eneo (glob)",
+  "excl.globHelp": "Andika folda ya kwanza kikamilifu, kisha * kwa yaliyobaki, kwa mfano tests/fixtures/*. Hakuna * kabla ya / ya kwanza.",
+  "excl.reason": "Sababu",
+  "excl.add": "Ongeza eneo",
+  "excl.none": "Hakuna eneo lililoachwa nje.",
+  "excl.err": "Kila eneo linahitaji glob kama folder/* (folda ya kwanza imeandikwa kikamilifu, hakuna * kabla ya / ya kwanza, herufi 200 au chini) na sababu (herufi 200 au chini), na yanaweza kuwa hadi 50.",
+  "excl.counts": "Matokeo {total}, mapya {n}",
+  "excl.yamlHelp": "Uendeshaji wa CI husoma secscan.yaml yake yenyewe, si mradi huu. Ili kuacha nje maeneo hayo hayo huko, ongeza mistari hii kwake.",
+  "excl.save": "Hifadhi",
+  "excl.saved": "Imehifadhiwa. Uchanganuzi unaofuata utatumia maeneo mapya.",
+  "excl.busy": "Uchanganuzi uko kwenye foleni au unaendelea. Hifadhi tena ukiisha.",
+  "results.excluded": "Matokeo {n} katika maeneo yaliyoachwa nje hayahesabiwi.",
+  "results.excludedOverHalf": "Zaidi ya nusu ya matokeo ya vichanganuzi vya hazina yako katika maeneo yaliyoachwa nje. Kagua maeneo.",
+  "results.excludedReturned": "Matokeo {n} yamerudi kwenye hesabu kwa sababu eneo lake halijaachwa nje tena."
 }

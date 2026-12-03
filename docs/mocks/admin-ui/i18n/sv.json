@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Konfiguration av GitHub Actions",
   "wiz.runnerSetupHelp": "Exempelarbetsflödena läser repository-variabeln SECPATROL_RUNS_ON. Ange den i det repository som kör arbetsflödet.",
-  "wiz.errRunnerLabelChars": "Etiketter får bara innehålla latinska bokstäver (a–z, A–Z), siffror, '.', '_' och '-'."
+  "wiz.errRunnerLabelChars": "Etiketter får bara innehålla latinska bokstäver (a–z, A–Z), siffror, '.', '_' och '-'.",
+  "excl.title": "Undantagna platser",
+  "excl.help": "Fynd på dessa platser räknas inte som öppna och skickar ingen avisering, men de listas fortfarande med sitt antal i rapporten. Använd det för testdata, undervisningsmål och inbäddad kod från andra.",
+  "excl.glob": "Plats (glob)",
+  "excl.globHelp": "Skriv ut den första mappen helt, sedan * för resten, till exempel tests/fixtures/*. Ingen * före det första /.",
+  "excl.reason": "Anledning",
+  "excl.add": "Lägg till plats",
+  "excl.none": "Ingen plats är undantagen.",
+  "excl.err": "Varje plats behöver en glob som folder/* (första mappen utskriven helt, ingen * före det första /, högst 200 tecken) och en anledning (högst 200 tecken), och det kan finnas högst 50.",
+  "excl.counts": "{total} fynd, {n} nya",
+  "excl.yamlHelp": "En CI-körning läser sin egen secscan.yaml, inte det här projektet. Lägg till de här raderna i den för att undanta samma platser där.",
+  "excl.save": "Spara",
+  "excl.saved": "Sparat. Nästa skanning använder de nya platserna.",
+  "excl.busy": "En skanning står i kö eller körs. Spara igen när den är klar.",
+  "results.excluded": "{n} fynd på de undantagna platserna räknas inte.",
+  "results.excludedOverHalf": "Mer än hälften av fynden från repository-skannrarna finns på undantagna platser. Kontrollera platserna.",
+  "results.excludedReturned": "{n} fynd räknas igen eftersom deras plats inte längre är undantagen."
 }

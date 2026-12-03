@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "GitHub Actions setup",
   "wiz.runnerSetupHelp": "The example workflows read the repo variable SECPATROL_RUNS_ON. Set it in the repo that runs the workflow.",
-  "wiz.errRunnerLabelChars": "Labels may contain only Latin letters (a–z, A–Z), digits, '.', '_' and '-'."
+  "wiz.errRunnerLabelChars": "Labels may contain only Latin letters (a–z, A–Z), digits, '.', '_' and '-'.",
+  "excl.title": "Places left out",
+  "excl.help": "Findings in these places are not counted as open and send no notice, but they are still listed with their counts in the report. Use it for test fixtures, teaching targets and vendored code.",
+  "excl.glob": "Place (glob)",
+  "excl.globHelp": "Write the first folder out, then * for the rest, for example tests/fixtures/*. No * before the first /.",
+  "excl.reason": "Reason",
+  "excl.add": "Add a place",
+  "excl.none": "No place is left out.",
+  "excl.err": "Each place needs a glob like folder/* (the first folder written out, no * before the first /, at most 200 characters) and a reason (at most 200 characters), and there can be at most 50.",
+  "excl.counts": "{total} finding(s), {n} new",
+  "excl.yamlHelp": "A CI run reads its own secscan.yaml, not this project. To leave out the same places there, add these lines to it.",
+  "excl.save": "Save",
+  "excl.saved": "Saved. The next scan uses the new places.",
+  "excl.busy": "A scan is queued or running. Save again after it ends.",
+  "results.excluded": "{n} finding(s) in the left-out places are not counted.",
+  "results.excludedOverHalf": "More than half of the findings from the repository scanners are in left-out places. Check the places.",
+  "results.excludedReturned": "{n} finding(s) came back into the count because their place is no longer left out."
 }

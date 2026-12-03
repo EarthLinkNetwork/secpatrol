@@ -1381,5 +1381,21 @@
   "wiz.runner": "runner",
   "wiz.runnerSetup": "GitHub Actions 설정",
   "wiz.runnerSetupHelp": "예시 워크플로는 저장소 변수 SECPATROL_RUNS_ON을 읽습니다. 워크플로를 실행하는 저장소에 설정하세요.",
-  "wiz.errRunnerLabelChars": "레이블에는 라틴 문자(a–z, A–Z), 숫자, '.', '_', '-'만 쓸 수 있습니다."
+  "wiz.errRunnerLabelChars": "레이블에는 라틴 문자(a–z, A–Z), 숫자, '.', '_', '-'만 쓸 수 있습니다.",
+  "excl.title": "제외 위치",
+  "excl.help": "이 위치의 발견 항목은 미해결로 세지 않고 알림도 보내지 않지만, 보고서에는 건수와 함께 계속 표시됩니다. 테스트 데이터, 교육용 대상, 포함된 외부 코드에 사용하세요.",
+  "excl.glob": "위치 (glob)",
+  "excl.globHelp": "첫 폴더는 전부 쓰고 나머지는 *로 씁니다. 예: tests/fixtures/*. 첫 / 앞에는 *를 쓸 수 없습니다.",
+  "excl.reason": "사유",
+  "excl.add": "위치 추가",
+  "excl.none": "제외된 위치가 없습니다.",
+  "excl.err": "각 위치에는 folder/* 형태의 glob(첫 폴더는 전부 쓰고, 첫 / 앞에 * 없이, 최대 200자)과 사유(최대 200자)가 필요하며, 위치는 최대 50개입니다.",
+  "excl.counts": "발견 항목 {total}건, 신규 {n}건",
+  "excl.yamlHelp": "CI 실행은 이 프로젝트가 아니라 자체 secscan.yaml을 읽습니다. 그곳에서도 같은 위치를 제외하려면 다음 줄을 추가하세요.",
+  "excl.save": "저장",
+  "excl.saved": "저장했습니다. 다음 스캔부터 새 위치를 사용합니다.",
+  "excl.busy": "스캔이 대기 중이거나 실행 중입니다. 끝난 후 다시 저장하세요.",
+  "results.excluded": "제외 위치의 발견 항목 {n}건은 세지 않습니다.",
+  "results.excludedOverHalf": "저장소 스캐너 발견 항목의 절반 이상이 제외 위치에 있습니다. 위치를 확인하세요.",
+  "results.excludedReturned": "위치가 더 이상 제외되지 않아 발견 항목 {n}건이 다시 집계되었습니다."
 }

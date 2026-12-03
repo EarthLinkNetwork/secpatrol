@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Postavljanje GitHub Actions",
   "wiz.runnerSetupHelp": "Primjeri tijekova rada čitaju varijablu repozitorija SECPATROL_RUNS_ON. Postavite je u repozitoriju koji pokreće tijek rada.",
-  "wiz.errRunnerLabelChars": "Oznake smiju sadržavati samo latinična slova (a–z, A–Z), znamenke, '.', '_' i '-'."
+  "wiz.errRunnerLabelChars": "Oznake smiju sadržavati samo latinična slova (a–z, A–Z), znamenke, '.', '_' i '-'.",
+  "excl.title": "Izostavljena mjesta",
+  "excl.help": "Nalazi na tim mjestima ne broje se kao otvoreni i ne šalju obavijest, ali i dalje su navedeni s brojem u izvještaju. Koristite za testne podatke, nastavne ciljeve i uključeni tuđi kod.",
+  "excl.glob": "Mjesto (glob)",
+  "excl.globHelp": "Napišite prvu mapu u cijelosti, zatim * za ostatak, na primjer tests/fixtures/*. Bez * prije prve /.",
+  "excl.reason": "Razlog",
+  "excl.add": "Dodaj mjesto",
+  "excl.none": "Nijedno mjesto nije izostavljeno.",
+  "excl.err": "Svako mjesto treba glob poput folder/* (prva mapa napisana u cijelosti, bez * prije prve /, najviše 200 znakova) i razlog (najviše 200 znakova), a mjesta može biti najviše 50.",
+  "excl.counts": "Nalaza: {total}, novih: {n}",
+  "excl.yamlHelp": "CI pokretanje čita vlastiti secscan.yaml, a ne ovaj projekt. Da biste ondje izostavili ista mjesta, dodajte mu ove retke.",
+  "excl.save": "Spremi",
+  "excl.saved": "Spremljeno. Sljedeća provjera koristi nova mjesta.",
+  "excl.busy": "Provjera čeka u redu ili je u tijeku. Spremite ponovno kad završi.",
+  "results.excluded": "Nalazi na izostavljenim mjestima se ne broje: {n}.",
+  "results.excludedOverHalf": "Više od polovine nalaza skenera repozitorija nalazi se na izostavljenim mjestima. Provjerite mjesta.",
+  "results.excludedReturned": "Nalazi vraćeni u broj jer njihovo mjesto više nije izostavljeno: {n}."
 }

@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Configuració de GitHub Actions",
   "wiz.runnerSetupHelp": "Els fluxos de treball d'exemple llegeixen la variable del repositori SECPATROL_RUNS_ON. Defineix-la al repositori que executa el flux de treball.",
-  "wiz.errRunnerLabelChars": "Les etiquetes només poden contenir lletres llatines (a–z, A–Z), xifres, '.', '_' i '-'."
+  "wiz.errRunnerLabelChars": "Les etiquetes només poden contenir lletres llatines (a–z, A–Z), xifres, '.', '_' i '-'.",
+  "excl.title": "Llocs exclosos",
+  "excl.help": "Les troballes d'aquests llocs no es compten com a obertes ni envien avisos, però continuen a l'informe amb els seus recomptes. Feu-ho servir per a dades de prova, objectius didàctics i codi de tercers inclòs.",
+  "excl.glob": "Lloc (glob)",
+  "excl.globHelp": "Escriviu la primera carpeta sencera i després * per a la resta, per exemple tests/fixtures/*. Cap * abans de la primera /.",
+  "excl.reason": "Motiu",
+  "excl.add": "Afegeix un lloc",
+  "excl.none": "No hi ha cap lloc exclòs.",
+  "excl.err": "Cada lloc necessita un glob com folder/* (la primera carpeta sencera, cap * abans de la primera /, com a màxim 200 caràcters) i un motiu (com a màxim 200 caràcters), i n'hi pot haver com a màxim 50.",
+  "excl.counts": "{total} troballa(es), {n} noves",
+  "excl.yamlHelp": "Una execució de CI llegeix el seu propi secscan.yaml, no aquest projecte. Per excloure-hi els mateixos llocs, afegiu-hi aquestes línies.",
+  "excl.save": "Desa",
+  "excl.saved": "Desat. La propera anàlisi fa servir els llocs nous.",
+  "excl.busy": "Hi ha una anàlisi a la cua o en curs. Torneu a desar quan acabi.",
+  "results.excluded": "{n} troballa(es) als llocs exclosos no es compten.",
+  "results.excludedOverHalf": "Més de la meitat de les troballes dels analitzadors del repositori són en llocs exclosos. Reviseu els llocs.",
+  "results.excludedReturned": "{n} troballa(es) tornen al recompte perquè el seu lloc ja no està exclòs."
 }

@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Configurare GitHub Actions",
   "wiz.runnerSetupHelp": "Workflow-urile de exemplu citesc variabila de depozit SECPATROL_RUNS_ON. Setați-o în depozitul care rulează workflow-ul.",
-  "wiz.errRunnerLabelChars": "Etichetele pot conține doar litere latine (a–z, A–Z), cifre, '.', '_' și '-'."
+  "wiz.errRunnerLabelChars": "Etichetele pot conține doar litere latine (a–z, A–Z), cifre, '.', '_' și '-'.",
+  "excl.title": "Locuri excluse",
+  "excl.help": "Constatările din aceste locuri nu se numără ca deschise și nu trimit notificări, dar rămân listate cu numărul lor în raport. Folosiți pentru date de test, ținte didactice și cod terț inclus.",
+  "excl.glob": "Loc (glob)",
+  "excl.globHelp": "Scrieți primul folder complet, apoi * pentru rest, de exemplu tests/fixtures/*. Fără * înainte de primul /.",
+  "excl.reason": "Motiv",
+  "excl.add": "Adaugă un loc",
+  "excl.none": "Niciun loc nu este exclus.",
+  "excl.err": "Fiecare loc are nevoie de un glob ca folder/* (primul folder scris complet, fără * înainte de primul /, cel mult 200 de caractere) și de un motiv (cel mult 200 de caractere), iar locurile pot fi cel mult 50.",
+  "excl.counts": "{total} constatare(i), {n} noi",
+  "excl.yamlHelp": "O rulare CI citește propriul secscan.yaml, nu acest proiect. Pentru a exclude aceleași locuri acolo, adăugați aceste rânduri.",
+  "excl.save": "Salvează",
+  "excl.saved": "Salvat. Următoarea scanare folosește locurile noi.",
+  "excl.busy": "O scanare este în coadă sau rulează. Salvați din nou după ce se termină.",
+  "results.excluded": "{n} constatare(i) din locurile excluse nu sunt numărate.",
+  "results.excludedOverHalf": "Mai mult de jumătate din constatările scanerelor de depozit sunt în locuri excluse. Verificați locurile.",
+  "results.excludedReturned": "{n} constatare(i) au revenit în numărătoare deoarece locul lor nu mai este exclus."
 }

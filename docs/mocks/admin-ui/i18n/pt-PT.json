@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Configuração do GitHub Actions",
   "wiz.runnerSetupHelp": "Os workflows de exemplo leem a variável de repositório SECPATROL_RUNS_ON. Defina-a no repositório que executa o workflow.",
-  "wiz.errRunnerLabelChars": "As etiquetas só podem conter letras latinas (a–z, A–Z), algarismos, '.', '_' e '-'."
+  "wiz.errRunnerLabelChars": "As etiquetas só podem conter letras latinas (a–z, A–Z), algarismos, '.', '_' e '-'.",
+  "excl.title": "Locais excluídos",
+  "excl.help": "Os resultados nestes locais não contam como abertos nem enviam aviso, mas continuam listados com as respetivas contagens no relatório. Utilize para dados de teste, alvos didáticos e código de terceiros incluído.",
+  "excl.glob": "Local (glob)",
+  "excl.globHelp": "Escreva a primeira pasta por extenso e depois * para o resto, por exemplo tests/fixtures/*. Nenhum * antes da primeira /.",
+  "excl.reason": "Motivo",
+  "excl.add": "Adicionar local",
+  "excl.none": "Nenhum local está excluído.",
+  "excl.err": "Cada local precisa de um glob como folder/* (primeira pasta escrita por extenso, nenhum * antes da primeira /, no máximo 200 caracteres) e de um motivo (no máximo 200 caracteres), e pode haver no máximo 50.",
+  "excl.counts": "{total} resultado(s), {n} novo(s)",
+  "excl.yamlHelp": "Uma execução de CI lê o seu próprio secscan.yaml, não este projeto. Para excluir os mesmos locais aí, adicione-lhe estas linhas.",
+  "excl.save": "Guardar",
+  "excl.saved": "Guardado. A próxima análise utiliza os novos locais.",
+  "excl.busy": "Há uma análise em fila ou em curso. Guarde novamente quando terminar.",
+  "results.excluded": "{n} resultado(s) nos locais excluídos não são contados.",
+  "results.excludedOverHalf": "Mais de metade dos resultados dos analisadores do repositório está em locais excluídos. Verifique os locais.",
+  "results.excludedReturned": "{n} resultado(s) voltaram à contagem porque o seu local já não está excluído."
 }

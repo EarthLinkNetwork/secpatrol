@@ -1381,5 +1381,21 @@
   "wiz.runner": "runner",
   "wiz.runnerSetup": "GitHub Actions 设置",
   "wiz.runnerSetupHelp": "示例工作流读取仓库变量 SECPATROL_RUNS_ON。请在运行该工作流的仓库中设置它。",
-  "wiz.errRunnerLabelChars": "标签只能包含拉丁字母（a–z、A–Z）、数字、'.'、'_' 和 '-'。"
+  "wiz.errRunnerLabelChars": "标签只能包含拉丁字母（a–z、A–Z）、数字、'.'、'_' 和 '-'。",
+  "excl.title": "排除的位置",
+  "excl.help": "这些位置的发现项不计为未解决，也不发送通知，但仍会连同数量列在报告中。用于测试数据、教学目标和引入的第三方代码。",
+  "excl.glob": "位置（glob）",
+  "excl.globHelp": "第一个文件夹要写完整，其余部分用 *，例如 tests/fixtures/*。第一个 / 之前不能有 *。",
+  "excl.reason": "理由",
+  "excl.add": "添加位置",
+  "excl.none": "没有排除的位置。",
+  "excl.err": "每个位置都需要一个形如 folder/* 的 glob（第一个文件夹写完整、第一个 / 之前没有 *、最多 200 个字符）和一个理由（最多 200 个字符），位置最多 50 个。",
+  "excl.counts": "{total} 个发现项，其中 {n} 个新的",
+  "excl.yamlHelp": "CI 运行读取的是它自己的 secscan.yaml，而不是此项目。要在那里排除相同的位置，请将以下几行添加进去。",
+  "excl.save": "保存",
+  "excl.saved": "已保存。下次扫描将使用新的位置。",
+  "excl.busy": "有扫描正在排队或运行。请在其结束后再保存。",
+  "results.excluded": "排除位置中的 {n} 个发现项未计入。",
+  "results.excludedOverHalf": "代码仓库扫描器的发现项中有一半以上位于排除的位置。请检查这些位置。",
+  "results.excludedReturned": "有 {n} 个发现项因其位置不再被排除而重新计入。"
 }

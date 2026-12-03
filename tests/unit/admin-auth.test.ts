@@ -159,7 +159,32 @@ describe('password hashing', () => {
     expect(sem.running).toBe(2);
     expect(sem.queued).toBe(1);
     await Promise.all(ps);
-    expect(order[2]).toBe(3);
+    // The third starts only after one of the first two ends, so it can not end first. It may end
+    // before the slower of the two (scrypt runs on the thread pool), so the finish order is not fixed.
+    expect(order.indexOf(3)).toBeGreaterThan(0);
+    expect(order.slice().sort()).toEqual([1, 2, 3]);
+    expect(sem.running).toBe(0);
+  });
+
+  it('starts the third task only after one of the first two has ended', async () => {
+    const sem = new Semaphore(2);
+    const ends: Array<() => void> = [];
+    const started: number[] = [];
+    const task = (i: number) => () =>
+      new Promise<void>((done) => {
+        started.push(i);
+        ends.push(done);
+      });
+    const ps = [1, 2, 3].map((i) => sem.run(task(i)));
+    await Promise.resolve();
+    expect(started).toEqual([1, 2]);
+    ends[1]();
+    await ps[1];
+    await new Promise((go) => setImmediate(go));
+    expect(started).toEqual([1, 2, 3]);
+    ends[0]();
+    ends[2]();
+    await Promise.all(ps);
     expect(sem.running).toBe(0);
   });
 

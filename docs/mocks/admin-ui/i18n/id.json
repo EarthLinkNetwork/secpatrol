@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Pengaturan GitHub Actions",
   "wiz.runnerSetupHelp": "Contoh alur kerja membaca variabel repositori SECPATROL_RUNS_ON. Atur variabel itu di repositori yang menjalankan alur kerja.",
-  "wiz.errRunnerLabelChars": "Label hanya boleh berisi huruf Latin (a–z, A–Z), angka, '.', '_', dan '-'."
+  "wiz.errRunnerLabelChars": "Label hanya boleh berisi huruf Latin (a–z, A–Z), angka, '.', '_', dan '-'.",
+  "excl.title": "Tempat yang dikecualikan",
+  "excl.help": "Temuan di tempat-tempat ini tidak dihitung sebagai terbuka dan tidak mengirim pemberitahuan, tetapi tetap tercantum beserta jumlahnya di laporan. Gunakan untuk data uji, target pembelajaran, dan kode pihak lain yang disertakan.",
+  "excl.glob": "Tempat (glob)",
+  "excl.globHelp": "Tulis folder pertama secara lengkap, lalu * untuk sisanya, misalnya tests/fixtures/*. Tidak boleh ada * sebelum / pertama.",
+  "excl.reason": "Alasan",
+  "excl.add": "Tambah tempat",
+  "excl.none": "Tidak ada tempat yang dikecualikan.",
+  "excl.err": "Setiap tempat memerlukan glob seperti folder/* (folder pertama ditulis lengkap, tanpa * sebelum / pertama, paling banyak 200 karakter) dan alasan (paling banyak 200 karakter), dan paling banyak ada 50 tempat.",
+  "excl.counts": "{total} temuan, {n} baru",
+  "excl.yamlHelp": "Proses CI membaca secscan.yaml miliknya sendiri, bukan proyek ini. Untuk mengecualikan tempat yang sama di sana, tambahkan baris-baris ini ke dalamnya.",
+  "excl.save": "Simpan",
+  "excl.saved": "Tersimpan. Pemindaian berikutnya memakai tempat yang baru.",
+  "excl.busy": "Ada pemindaian dalam antrean atau sedang berjalan. Simpan lagi setelah selesai.",
+  "results.excluded": "{n} temuan di tempat yang dikecualikan tidak dihitung.",
+  "results.excludedOverHalf": "Lebih dari separuh temuan dari pemindai repositori berada di tempat yang dikecualikan. Periksa tempat-tempatnya.",
+  "results.excludedReturned": "{n} temuan kembali dihitung karena tempatnya tidak lagi dikecualikan."
 }

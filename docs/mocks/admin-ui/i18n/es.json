@@ -1381,5 +1381,21 @@
   "wiz.runner": "Runner",
   "wiz.runnerSetup": "Configuración de GitHub Actions",
   "wiz.runnerSetupHelp": "Los flujos de trabajo de ejemplo leen la variable del repositorio SECPATROL_RUNS_ON. Defínela en el repositorio que ejecuta el flujo de trabajo.",
-  "wiz.errRunnerLabelChars": "Las etiquetas solo pueden contener letras latinas (a–z, A–Z), dígitos, '.', '_' y '-'."
+  "wiz.errRunnerLabelChars": "Las etiquetas solo pueden contener letras latinas (a–z, A–Z), dígitos, '.', '_' y '-'.",
+  "excl.title": "Lugares excluidos",
+  "excl.help": "Los hallazgos en estos lugares no cuentan como abiertos ni envían avisos, pero siguen en el informe con sus recuentos. Úselo para datos de prueba, objetivos didácticos y código de terceros incluido.",
+  "excl.glob": "Lugar (glob)",
+  "excl.globHelp": "Escriba la primera carpeta completa y luego * para el resto, por ejemplo tests/fixtures/*. Ningún * antes de la primera /.",
+  "excl.reason": "Motivo",
+  "excl.add": "Añadir un lugar",
+  "excl.none": "No hay ningún lugar excluido.",
+  "excl.err": "Cada lugar necesita un glob como folder/* (la primera carpeta completa, ningún * antes de la primera /, como máximo 200 caracteres) y un motivo (como máximo 200 caracteres), y puede haber como máximo 50.",
+  "excl.counts": "{total} hallazgo(s), {n} nuevos",
+  "excl.yamlHelp": "Una ejecución de CI lee su propio secscan.yaml, no este proyecto. Para excluir allí los mismos lugares, añada estas líneas.",
+  "excl.save": "Guardar",
+  "excl.saved": "Guardado. El próximo análisis usa los lugares nuevos.",
+  "excl.busy": "Hay un análisis en cola o en curso. Vuelva a guardar cuando termine.",
+  "results.excluded": "{n} hallazgo(s) en los lugares excluidos no se cuentan.",
+  "results.excludedOverHalf": "Más de la mitad de los hallazgos de los escáneres del repositorio están en lugares excluidos. Revise los lugares.",
+  "results.excludedReturned": "{n} hallazgo(s) vuelven al recuento porque su lugar ya no está excluido."
 }
