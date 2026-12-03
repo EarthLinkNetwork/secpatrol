@@ -390,7 +390,8 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
 
   /** §10.5: `document.title` is `{screen} - {app}`, the screen named by its key's text or the project id. */
   const expectTitle = async (screen: string): Promise<void> => {
-    expect(await page.title(), `title of ${screen}`).toBe(t('admin.docTitle', { screen, app: t('app.title') }));
+    // The title is set when the screen renders, which can come a moment after the element the caller waited for.
+    await expect.poll(() => page.title(), { message: `title of ${screen}`, timeout: 5000 }).toBe(t('admin.docTitle', { screen, app: t('app.title') }));
   };
 
   beforeAll(async () => {

@@ -7,7 +7,7 @@ The default setup costs **$0** and runs on your own computer.
 secpatrol は、自分のコードのセキュリティの問題をチェックし、前のチェックから**新しく見つかった問題だけ**を
 知らせる道具です。既定の構成なら費用はかかりません。（日本語の説明は[下](#日本語)にあります。）
 
-![The project page of the admin screen: the number of problems by severity, and the list of problems, each marked New](docs/images/admin-en-project.png)
+![The project page of the admin screen: the last run, the checks it ran, and the number of problems by severity](docs/images/admin-en-project.png)
 
 > **secpatrol is open source.** Requests, bug reports and questions are welcome as
 > [issues](https://github.com/EarthLinkNetwork/secpatrol/issues), and fixes as [pull requests](https://github.com/EarthLinkNetwork/secpatrol/pulls). See [Contributing](#contributing).
@@ -519,7 +519,7 @@ the container) are recorded as skipped, not failures.
 **secpatrol** は、自分のコードのセキュリティの問題をチェックし、前のチェックから**新しく見つかった問題だけ**を
 知らせる道具です。前からある問題は、毎回は知らせません。既定の構成なら費用はかからず、自分の機械で動きます。
 
-![管理画面のプロジェクトのページ。重大度ごとの問題の数と、「新規」の印が付いた問題の一覧](docs/images/admin-ja-project.png)
+![管理画面のプロジェクトのページ。最後の実行と、その回に動いた検査と、重大度ごとの問題の数](docs/images/admin-ja-project.png)
 
 > **secpatrol はオープンソースです。** ほしい機能・不具合・質問は [issue](https://github.com/EarthLinkNetwork/secpatrol/issues) で、直しは
 > [pull request](https://github.com/EarthLinkNetwork/secpatrol/pulls) で、どんどん送ってください。[参加のしかた](#参加のしかた) も見てください。

@@ -629,7 +629,7 @@ describe('admin UI harness (§10.11)', () => {
     it(`§10.5 ${loc}: an empty sign-in keeps focus on the button, a project link leaves focus on the h1 after the data loads, and each screen has its title`, async () => {
       const title = (screen: string): string => fill(loc, 'admin.docTitle', { screen, app: tx(loc, 'app.title') });
       const { ctx, page } = await newPage(main, loc, { signIn: false });
-      await expect(page.title()).resolves.toBe(title(tx(loc, 'auth.signInTitle')));
+      await expect.poll(() => page.title(), { timeout: 5000 }).toBe(title(tx(loc, 'auth.signInTitle')));
       await page.locator('#login-submit').focus();
       await page.keyboard.press('Enter');
       await page.locator('.alert.error').waitFor();
@@ -638,13 +638,13 @@ describe('admin UI harness (§10.11)', () => {
       // This instance already has its admin, so the setup screen says so; its title is the same.
       await page.goto('/#/setup');
       await page.getByText(tx(loc, 'setup.alreadyDone')).waitFor();
-      await expect(page.title()).resolves.toBe(title(tx(loc, 'setup.title')));
+      await expect.poll(() => page.title(), { timeout: 5000 }).toBe(title(tx(loc, 'setup.title')));
       await page.goto('/#/login');
       await page.locator('#login-email').fill(EMAIL);
       await page.locator('#login-password').fill(PW);
       await page.locator('#login-submit').click();
       await page.waitForURL(/#\/projects$/);
-      await expect(page.title()).resolves.toBe(title(tx(loc, 'projects.title')));
+      await expect.poll(() => page.title(), { timeout: 5000 }).toBe(title(tx(loc, 'projects.title')));
       const link = page.getByRole('link', { name: 'acme-shop', exact: true });
       await link.focus();
       const findings = page.waitForResponse((r) => r.url().endsWith('/api/projects/acme-shop/findings'));
@@ -656,10 +656,10 @@ describe('admin UI harness (§10.11)', () => {
       await page.locator('.tiles').waitFor();
       await page.locator('.f-row').first().waitFor();
       expect(await activeId(page)).toBe('page-h1');
-      await expect(page.title()).resolves.toBe(title('acme-shop'));
+      await expect.poll(() => page.title(), { timeout: 5000 }).toBe(title('acme-shop'));
       await page.goto('/#/projects/new');
       await page.locator('#wiz-id').waitFor();
-      await expect(page.title()).resolves.toBe(title(tx(loc, 'wiz.title')));
+      await expect.poll(() => page.title(), { timeout: 5000 }).toBe(title(tx(loc, 'wiz.title')));
       await ctx.close();
     });
 
