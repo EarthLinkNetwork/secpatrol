@@ -199,7 +199,7 @@ class Stack {
     if (!all.length) throw new Error('no setup token in `docker compose logs admin`');
     return all[all.length - 1]!;
   }
-  readReport(): { generatedAt: string; counts: { new: number; continuing: number }; findings: { severity: string; diffState: string; title: string }[] } {
+  readReport(): { generatedAt: string; scannersRun: string[]; counts: { new: number; continuing: number }; findings: { severity: string; diffState: string; title: string }[] } {
     const r = this.compose(['exec', '-T', 'admin', 'cat', `/state/p-${PROJECT_ID}/reports/report.json`]);
     if (r.status !== 0) throw new Error(`cannot read report.json: ${r.stderr}`);
     return JSON.parse(r.stdout) as ReturnType<Stack['readReport']>;
@@ -371,6 +371,8 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
   /** Kept elements of the shell (§5.1 row 1) and its removed ones. */
   const checkShell = async (): Promise<void> => {
     await kept('header.topbar');
+    // §10.10: the mock's menu button (shown at 800 px and below) opens the side menu on a narrow screen.
+    await kept(`header.topbar button.icon-btn.menu-btn[aria-label="${t('nav.menu')}"][aria-expanded="false"]`);
     await kept('header.topbar a.brand');
     await kept('header.topbar .top-right select#locale-picker');
     expect(await page.locator('#locale-picker option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).toEqual(['en', 'ja']);
@@ -384,6 +386,11 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
     for (const k of ['nav.findings', 'nav.runs', 'nav.reports', 'nav.tools', 'nav.integrations', 'nav.audit', 'nav.settings', 'nav.schedules', 'nav.credentials', 'nav.users']) {
       await removedText(k, 'nav.sidenav');
     }
+  };
+
+  /** §10.5: `document.title` is `{screen} - {app}`, the screen named by its key's text or the project id. */
+  const expectTitle = async (screen: string): Promise<void> => {
+    expect(await page.title(), `title of ${screen}`).toBe(t('admin.docTitle', { screen, app: t('app.title') }));
   };
 
   beforeAll(async () => {
@@ -434,7 +441,7 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
     await page.goto(`${base}/#/login`);
     await page.locator('.auth-card h1').waitFor();
     expect(await page.evaluate(() => document.documentElement.lang)).toBe(locale);
-    expect(await page.title()).toBe(t('app.title'));
+    await expectTitle(t('auth.signInTitle'));
     await kept('.auth-card h1', 'auth.signInTitle');
     await kept('.auth-foot a[href="#/setup"]', 'auth.goSetup');
     await removedText('auth.mockHint');
@@ -446,8 +453,16 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
     await page.locator('.auth-card h1', { hasText: t('setup.title') }).waitFor();
     await kept('form.auth-card h1', 'setup.title');
     await kept('form.auth-card p.muted', 'setup.sub');
+    await expectTitle(t('setup.title'));
+    // §10.8: no start command; one logs command that works from the clone's root, with a Copy button.
     await kept('form.auth-card ol.steps li code');
-    expect(await page.locator('ol.steps li code').innerText()).toBe('docker compose logs admin');
+    expect(await page.locator('ol.steps li code').innerText()).toBe('docker compose -f docker/compose.yaml logs admin');
+    expect(await page.locator('ol.steps li').count()).toBe(3);
+    await kept('ol.steps li', 'admin.setup.step1');
+    await kept('ol.steps li button#setup-copy.btn.small', 'common.copy');
+    await kept('ol.steps li', 'admin.setup.step2');
+    await kept('ol.steps li', 'setup.step3');
+    for (const k of ['setup.step1', 'setup.step2']) await removedText(k, 'ol.steps');
     for (const k of ['setup.token', 'users.name', 'auth.email', 'auth.password', 'setup.pwConfirm']) await kept('.field label', k);
     await kept('form.auth-card button.btn.primary', 'setup.create');
     await kept('.auth-foot a[href="#/login"]', 'setup.backToLogin');
@@ -479,6 +494,12 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
     await kept('.field label', 'auth.email');
     await kept('.field label', 'auth.password');
     await kept('form.auth-card p.help', 'auth.rateLimitNote');
+    // §10.2: how to reset a forgotten password.
+    await kept('form.auth-card p.help', 'admin.auth.forgot');
+    expect(await page.locator('form.auth-card p.help', { hasText: t('admin.auth.forgot') }).locator('code').innerText()).toBe(
+      'docker compose -f docker/compose.yaml exec admin secscan admin reset-password --email <email>',
+    );
+    await expectTitle(t('auth.signInTitle'));
     await kept('form.auth-card button.btn.primary.block', 'auth.signIn');
     await kept('.auth-foot select#login-locale');
     await removedText('auth.mockHint');
@@ -492,6 +513,7 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
     // ---- projects (landing page after login) and the shell.
     await page.locator('main .page-head h1', { hasText: t('projects.title') }).waitFor();
     await page.locator('main .card .empty').waitFor();
+    await expectTitle(t('projects.title'));
     await checkShell();
     await kept('main .page-head h1', 'projects.title');
     await kept('main .page-head .actions button.btn.primary', 'projects.add');
@@ -503,6 +525,7 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
     await page.waitForURL(/#\/projects\/new$/);
     await page.locator('ol.stepper').waitFor();
     await kept('main .page-head h1', 'wiz.title');
+    await expectTitle(t('wiz.title'));
     expect(await page.locator('ol.stepper li.stp').allInnerTexts().then((xs) => xs.map((x) => x.replace(/^\S+\s*/, '').trim()))).toEqual([
       t('wiz.step.source'),
       t('wiz.step.components'),
@@ -524,8 +547,10 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
     await page.locator('.wiz-nav button', { hasText: t('wiz.next') }).click();
 
     // ---- step 2: detected languages, confirmed as detected.
-    await page.locator('.subcard h3', { hasText: t('wiz.detectTitle') }).waitFor();
-    await kept('.subcard h3', 'wiz.detectTitle');
+    // §10.6 P2-1: a folder source is "the code", not a repository (the mock's wiz.detectTitle is not used).
+    await page.locator('.subcard h3', { hasText: t('admin.wiz.detectTitle') }).waitFor();
+    await kept('.subcard h3', 'admin.wiz.detectTitle');
+    await removedText('wiz.detectTitle', '.subcard h3');
     await page.locator('.subcard button', { hasText: t('wiz.detect') }).click();
     await page.locator('.subcard .alert.info').waitFor({ timeout: 60_000 });
     await kept('.subcard .alert.info', 'admin.wiz.detectedN', { n: await page.locator('ul.wc-list li.wc').count() });
@@ -542,6 +567,9 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
 
     // ---- step 3: scope = "leaked secrets" only.
     await page.locator('ul.plan-list').waitFor();
+    // §10.7: the scan target is a git copy, so its history can be read and "leaked secrets" can be chosen.
+    expect(await page.locator('#wiz-scope-leaks').isDisabled()).toBe(false);
+    expect((await page.locator('ul.plan-list').innerText()).includes(t('admin.wiz.leaksNoGit'))).toBe(false);
     for (const k of ['easy.plan.codeBugs', 'easy.plan.leaks', 'easy.plan.parts', 'easy.plan.infraCode']) await kept('ul.plan-list li.plan strong', k);
     for (const id of ['codeBugs', 'leaks', 'parts', 'infraCode']) {
       const box = page.locator('ul.plan-list li.plan', { has: page.locator('strong', { hasText: t(`easy.plan.${id}`) }) }).locator('input[type=checkbox]');
@@ -563,16 +591,33 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
     expect(await page.locator('label.toggle input').isChecked()).toBe(true);
     await removedSel('.yaml');
     await shot('wizard-review');
+    // §10.6 P2-2: every toast from here on, to check that create with "run now" shows exactly one.
+    await page.evaluate(() => {
+      const w = window as unknown as { __toasts: string[] };
+      w.__toasts = [];
+      new MutationObserver((ms) => {
+        for (const m of ms) m.addedNodes.forEach((n) => w.__toasts.push(n.textContent ?? ''));
+      }).observe(document.getElementById('toasts')!, { childList: true });
+    });
+    const toasts = (): Promise<string[]> => page.evaluate(() => (window as unknown as { __toasts: string[] }).__toasts);
     await page.locator('.wiz-nav button.btn.primary', { hasText: t('wiz.create') }).click();
     await page.waitForURL(new RegExp(`#/projects/${PROJECT_ID}$`));
 
     // ---- project page: wait for the run (the page polls while it runs).
     await page.locator('main .page-head h1', { hasText: PROJECT_ID }).waitFor();
-    await page.locator('main dl.kv dd', { hasText: t('admin.reason.ok') }).or(page.locator('main dl.kv dd', { hasText: t('runStatus.failed') })).first().waitFor({ timeout: 10 * 60_000 });
+    await expectTitle(PROJECT_ID);
+    await page.locator('#toasts .toast').first().waitFor();
+    // The one toast names the project, not the run id (it equals the catalog text exactly).
+    expect(await toasts()).toEqual([t('admin.runs.createdStarted', { id: PROJECT_ID })]);
+    // §10.1: an ended run shows one of the outcome classes (a partial run never reads "succeeded").
+    const ended = 'main .card .badge.run:is(.run-succeeded, .run-partial, .run-failed)';
+    await page.locator(ended).first().waitFor({ timeout: 10 * 60_000 });
     // A failed screenshot must not hide the run's outcome (diagnose below).
     await shot('project-run').catch((e: unknown) => process.stderr.write(`screenshot project-run failed: ${String(e)}\n`));
-    const badge = await page.locator('main .badge.run').first().innerText();
-    expect(badge, badge === t('runStatus.succeeded') ? '' : stack.diagnose()).toBe(t('runStatus.succeeded'));
+    const runBadge = page.locator('main .card .badge.run').first();
+    const badge = `${(await runBadge.getAttribute('class')) ?? ''}|${await runBadge.innerText()}`;
+    const want = `badge run run-succeeded|${t('runStatus.succeeded')}`;
+    expect(badge, badge === want ? '' : stack.diagnose()).toBe(want);
     await page.locator('ul.f-list li.f-row').first().waitFor({ timeout: 30_000 });
 
     const report = stack.readReport();
@@ -580,10 +625,35 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
     expect(open.length).toBeGreaterThan(0);
     expect(open.length).toBe(report.counts.new + report.counts.continuing);
 
+    // §10.3: the run ended while the page was open: one end message with the open count in the status region.
+    expect(await page.locator('#run-status[role=status][aria-live=polite]').innerText()).toBe(
+      t('admin.run.ended', { n: new Intl.NumberFormat(locale).format(open.length) }),
+    );
+    // No toast after the one of create (the end of the run is not a toast).
+    expect(await toasts()).toEqual([t('admin.runs.createdStarted', { id: PROJECT_ID })]);
+
     // Kept: header with "Run now" and the latest run state; severity tiles; the findings list.
     await kept('main .page-head .actions button', 'sched.runNow');
     await kept('main .card .card-head h2', 'projects.lastRun');
     await kept('main dl.kv dt', 'runs.reason');
+    const lastRun = page.locator('main section.card', { has: page.locator('.card-head h2', { hasText: t('projects.lastRun') }) });
+    expect(await lastRun.locator('dl.kv dt', { hasText: t('runs.reason') }).locator('xpath=following-sibling::dd[1]').innerText()).toBe(t('admin.reason.ok'));
+    // §10.1: "Checks of this run": one row per scanner of the chosen scope (leaks → gitleaks), and it ran.
+    expect(report.scannersRun).toContain('gitleaks');
+    await kept('main .card h3', 'admin.run.checks');
+    const checks = lastRun.locator('table.tbl');
+    expect(await checks.locator('thead th').allInnerTexts()).toEqual([t('admin.run.check'), t('admin.run.scopeCol'), t('admin.run.result'), t('runs.reason')]);
+    const checkRows = await checks.locator('tbody tr').evaluateAll((trs) =>
+      trs.map((tr) => Array.from(tr.querySelectorAll('td')).map((td) => `${td.querySelector('.badge')?.className ?? ''}|${td.textContent ?? ''}`)),
+    );
+    expect(checkRows).toEqual([[`|${t('admin.scanner.gitleaks')}`, `|${t('easy.plan.leaks')}`, `badge cell cell-ran|${t('cell.ran')}`, '|—']]);
+    // A complete run: no partial or none-ran warning.
+    const mainText = await page.locator('main').innerText();
+    for (const k of ['admin.results.partialNote', 'admin.results.noneNote', 'admin.run.partial', 'admin.run.noneRan']) {
+      expect(mainText.includes(t(k)), `not shown: ${k}`).toBe(false);
+    }
+    // §10.6 P2-5: source, components and checks under "What is scanned".
+    await kept('main .card .card-head h2', 'admin.project.what');
     expect(await page.locator('.tiles .tile.sev-tile').count()).toBe(5);
     for (const s of SEVERITIES) {
       const tile = page.locator(`.tiles .tile.sev-tile.sev-${s}`);
@@ -596,6 +666,9 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
     }
     await kept('main .card .card-head h2', 'findings.list');
     expect(await page.locator('.f-head .muted').innerText()).toBe(t('ff.count', { n: new Intl.NumberFormat(locale).format(open.length) }));
+    // §10.9: above the list, the text is the tool's own (English) and the most urgent come first.
+    const results = page.locator('main section.card', { has: page.locator('.card-head h2', { hasText: t('findings.list') }) });
+    expect(await results.locator('p.help').allInnerTexts()).toEqual(expect.arrayContaining([t('admin.results.toolText'), t('admin.results.order')]));
     const rows = page.locator('ul.f-list li.f-row');
     expect(await rows.count()).toBe(open.length);
     const seen = await rows.evaluateAll((lis) =>
@@ -605,16 +678,22 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
         mark: li.querySelector('.badge.scan')?.className.includes('scan-new') ? 'new' : li.querySelector('.badge.scan')?.className.includes('scan-continuing') ? 'continuing' : '',
         markText: li.querySelector('.badge.scan')?.textContent ?? '',
         loc: li.querySelector('.f-sub .muted')?.textContent ?? '',
+        chip: li.querySelector('.f-meta .chip')?.textContent ?? '',
         edge: li.className,
       })),
     );
     for (const r of seen) {
-      expect(r.edge).toContain(`sev-edge-${r.sev}`);
+      // §10.10: the product's row is `f-row plain` (no checkbox and actions columns of the mock).
+      expect(r.edge).toBe(`f-row plain sev-edge-${r.sev}`);
+      // §10.9: the scanner chip is the plain name with the tool in brackets (only gitleaks runs here).
+      expect(r.chip).toBe(t('admin.scanner.gitleaks'));
       expect(r.markText).toBe(t(`scan.${r.mark}`));
       expect(r.loc).not.toBe('');
     }
     const key = (x: { title: string; sev: string; mark: string }): string => `${x.sev}|${x.mark}|${x.title}`;
-    expect(seen.map(key).sort()).toEqual(open.map((f) => key({ title: f.title, sev: f.severity, mark: f.diffState })).sort());
+    // §10.9: a title longer than 140 characters is shown cut there with "…" (and a Show all button).
+    const shown = (s: string): string => (s.length > 140 ? `${s.slice(0, 140)}…` : s);
+    expect(seen.map(key).sort()).toEqual(open.map((f) => key({ title: shown(f.title), sev: f.severity, mark: f.diffState })).sort());
     // This is the first run: every finding is new.
     expect(seen.every((r) => r.mark === 'new')).toBe(true);
     // Removed on the project page.
@@ -634,7 +713,11 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
     // ---- projects list now shows the columns of the kept design.
     await page.locator('nav.sidenav a', { hasText: t('nav.projects') }).click();
     await page.waitForURL(/#\/projects$/);
+    // The project page also has a `table.tbl` (its checks): wait for the list page itself, which has no other.
+    await page.locator('main .page-head h1', { hasText: t('projects.title') }).waitFor();
     await page.locator('table.tbl tbody tr').waitFor();
+    await expectTitle(t('projects.title'));
+    expect(await page.locator('table.tbl').count()).toBe(1);
     expect(await page.locator('table.tbl thead th').allInnerTexts()).toEqual([t('projects.name'), t('projects.components'), t('projects.open'), t('projects.lastRun')]);
     for (const k of ['projects.name', 'projects.components', 'projects.open', 'projects.lastRun']) expect(t(k)).toBe(mt(k));
     const cells = await page.locator('table.tbl tbody tr').first().locator('td').allInnerTexts();

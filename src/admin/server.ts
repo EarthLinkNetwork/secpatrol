@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { existsSync, readFileSync } from 'node:fs';
 import { parse as parseYaml } from 'yaml';
 import { APP_JS, I18N_JS, INDEX_HTML, STYLES_CSS } from './ui/assets.js';
-import { projectResults } from './results.js';
+import { projectResultsFor } from './results.js';
 import { resolve } from 'node:path';
 import { ensureAdminStateDir } from './store.js';
 import { AdminAuth, SESSION_ABSOLUTE_MS, Semaphore, randomToken, safeEqual, type ScryptParams, type SessionView } from './auth.js';
@@ -23,7 +23,7 @@ import {
   type ProjectRecord,
   type ProjectSource,
 } from './projects.js';
-import { ChildProcessLauncher, cleanupStaleRuns, type ScanLauncher } from './launch.js';
+import { ChildProcessLauncher, cleanupStaleRuns, type RunStatus, type ScanLauncher } from './launch.js';
 import { acquireServiceLock, type ServiceLockOptions } from './instance.js';
 import {
   DEFAULT_SCAN_ROOT,
@@ -326,7 +326,8 @@ async function handleDetect(ctx: RouteContext): Promise<void> {
       sendJson(ctx.res, 422, { error: r.reason });
       return;
     }
-    found = r.value;
+    // §10.7: the server made the clone itself, so a url source always has a git history.
+    found = { det: r.value.det, facts: { ...r.value.facts, gitRepo: true } };
   }
   const detectionId = app.detections.put(source, found.facts);
   sendJson(ctx.res, 200, {
@@ -334,20 +335,25 @@ async function handleDetect(ctx: RouteContext): Promise<void> {
     components: found.det.components,
     truncated: found.det.truncated,
     scope: scopeFromScanners(recommendScanners(found.facts)),
+    facts: { gitRepo: found.facts.gitRepo, npmLockfile: found.facts.npmLockfile },
   });
 }
 
-function resultsOf(ctx: RouteContext, id: string): ReturnType<typeof projectResults> {
-  return projectResults(ctx.auth.stateDir, id, new Date(ctx.auth.now()));
+/** §10.1: summary (with coverage) and findings of a project, built once for every handler that shows them. */
+function resultsOf(ctx: RouteContext, p: ProjectRecord, run: RunStatus): ReturnType<typeof projectResultsFor> {
+  return projectResultsFor(ctx.auth.stateDir, p, run, new Date(ctx.auth.now()));
 }
 
 async function handleListProjects(ctx: RouteContext): Promise<void> {
   const app = appOf(ctx);
   const out = [];
   for (const p of app.projects.list()) {
-    const r = resultsOf(ctx, p.id);
+    const run = await app.launcher.status(p.id);
+    const r = resultsOf(ctx, p, run);
+    const cov = r.summary.coverage;
     // null = no report yet (shown as "—"), so "0 open" always means a scan found nothing open.
-    out.push({ ...projectView(p), run: await app.launcher.status(p.id), open: r.summary.reportAt === null ? null : r.summary.open });
+    // outcome: the same value as the project page, or null when the report is not the latest run's.
+    out.push({ ...projectView(p), run, open: r.summary.reportAt === null ? null : r.summary.open, outcome: cov.ofRun === null ? null : cov.outcome });
   }
   sendJson(ctx.res, 200, { projects: out });
 }
@@ -367,8 +373,15 @@ async function handleCreateProject(ctx: RouteContext): Promise<void> {
   }
   const source = checked.source;
   const det = app.detections.get(body.detectionId);
-  // The scanners follow the server's own detection; without one, a path source is looked at again.
-  const facts = det && sameSource(det.source, source) ? det.facts : source.kind === 'path' ? detectProject(source.realPath) : null;
+  // §10.7: the scanners follow the server's own detection and never unknown facts. Without a matching one,
+  // a path source is looked at again (cheap); a url source (cache expired, restart) is refused, so the wizard
+  // detects again and shows the admin the rows that will really be used.
+  let facts: ProjectFacts | null = det && sameSource(det.source, source) ? det.facts : null;
+  if (facts === null && source.kind === 'path') facts = detectProject(source.realPath);
+  if (facts === null) {
+    sendJson(ctx.res, 409, { error: 'detection_expired' });
+    return;
+  }
   const r = await app.projects.create(v.value, source, facts);
   if (!r.ok) {
     if (r.error === 'exists') sendJson(ctx.res, 409, { error: 'exists' });
@@ -422,14 +435,15 @@ function projectParam(ctx: RouteContext, app: AdminApp): ProjectRecord {
 async function handleGetProject(ctx: RouteContext): Promise<void> {
   const app = appOf(ctx);
   const p = projectParam(ctx, app);
-  sendJson(ctx.res, 200, { project: projectView(p), run: await app.launcher.status(p.id), results: resultsOf(ctx, p.id).summary });
+  const run = await app.launcher.status(p.id);
+  sendJson(ctx.res, 200, { project: projectView(p), run, results: resultsOf(ctx, p, run).summary });
 }
 
 /** The project's findings, each with its new/existing mark (§6; no filters in this version). */
 async function handleGetFindings(ctx: RouteContext): Promise<void> {
   const app = appOf(ctx);
   const p = projectParam(ctx, app);
-  const r = resultsOf(ctx, p.id);
+  const r = resultsOf(ctx, p, await app.launcher.status(p.id));
   sendJson(ctx.res, 200, { project: p.id, summary: r.summary, findings: r.findings });
 }
 

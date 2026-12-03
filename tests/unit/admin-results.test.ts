@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { problemCode, projectResults, RESULTS_PROBLEMS, SEVERITIES } from '../../src/admin/results.js';
+import { problemCode, projectResults, projectResultsFor, RESULTS_PROBLEMS, scannerIdOf, SEVERITIES } from '../../src/admin/results.js';
 import type { ReportInput } from '../../src/report/model.js';
 import { profileWith, repoExecutor, runInto, REPO_SCANNERS } from '../helpers/dashboard-store.js';
 
@@ -74,6 +74,23 @@ describe('projectResults', () => {
     expect(r.findings.filter((f) => f.scanner === 'semgrep').every((f) => f.mark === 'new')).toBe(true);
   });
 
+  it('§10.9: each finding names its scanner as a ScannerChoice (null when unknown) and carries its fingerprint', () => {
+    const want: Record<string, string> = {
+      semgrep: 'semgrep', gitleaks: 'gitleaks', 'npm-audit': 'npm_audit', 'trivy-fs': 'trivy_fs',
+      'trivy-config': 'trivy_config', checkov: 'checkov', zizmor: 'zizmor',
+    };
+    for (const [name, id] of Object.entries(want)) expect(scannerIdOf(name), name).toBe(id);
+    for (const name of ['nuclei', 'zap', 'prowler', 'npm_audit', '', 'unknown-tool']) expect(scannerIdOf(name), name).toBeNull();
+    const r = projectResults(stateDir, 'shop', NOW);
+    expect(r.findings.length).toBeGreaterThan(0);
+    for (const f of r.findings) {
+      expect(f.scannerId).toBe(scannerIdOf(f.scanner));
+      expect(f.scannerId).not.toBeNull();
+      expect(f.fingerprint).toMatch(/\S/);
+    }
+    expect(new Set(r.findings.map((f) => f.fingerprint)).size).toBe(r.findings.length);
+  });
+
   it('keeps two projects with the same finding ids apart', () => {
     const a = projectResults(stateDir, 'shop', NOW);
     const b = projectResults(stateDir, 'blog', NOW);
@@ -111,5 +128,104 @@ describe('projectResults', () => {
     expect(r.summary.shown).toBe(2);
     expect(r.summary.total).toBe(shop.findings.length);
     expect(r.findings.length).toBeLessThanOrEqual(2);
+  });
+});
+
+// §10.1 P0-1: which checks of the chosen scope ran in the report of the latest run. Built from the report
+// only; per scanner only the state and the ADR-0008 reason category leave the server (no head, no note,
+// no stderr). The run record and RunState do not change; "partial" is derived here.
+describe('coverage (§10.1)', () => {
+  const STDERR = 'SECRET-STDERR-1';
+  const ALL_SCOPE = ['codeBugs', 'leaks', 'parts', 'infraCode'] as const;
+  const ALL7 = ['npm_audit', 'semgrep', 'gitleaks', 'trivy_fs', 'zizmor', 'checkov', 'trivy_config'] as const;
+  const T3 = new Date('2026-11-12T08:00:00.000Z');
+  const doneAt = (startedAt: Date, state: 'done' | 'failed' = 'done', reason: 'ok' | 'scan_failed' | 'timeout' = 'ok') =>
+    ({ runId: 'run-1', state, reason, startedAt: startedAt.toISOString(), endedAt: T3.toISOString() }) as const;
+  const before = (d: Date) => new Date(d.getTime() - 60_000);
+  const allProject = { id: 'x', scope: [...ALL_SCOPE], scanners: [...ALL7], facts: { gitRepo: true, npmLockfile: true } };
+
+  beforeAll(async () => {
+    const run = (name: string, scanners: typeof REPO_SCANNERS, opts: Parameters<typeof repoExecutor>[0] = {}) =>
+      runInto({ stateDir, outDir: join(root, 'out-' + name), name: 'p-' + name, profile: profileWith(scanners), executor: repoExecutor(opts), now: T3 });
+    await run('trivyfail', REPO_SCANNERS, { fail: ['trivy_fs'], failReason: `trivy exited 1: ${STDERR} database download timed out` });
+    await run('allfail', REPO_SCANNERS, { fail: [...REPO_SCANNERS] });
+    await run('skip', REPO_SCANNERS, { skip: ['zizmor'] });
+    await run('parts', ['trivy_fs']);
+    // A readable report with no runs/index.json.
+    await run('noindex', REPO_SCANNERS);
+    rmSync(join(stateDir, 'p-noindex', 'runs', 'index.json'));
+  });
+
+  it('all ran → complete, ofRun set, a row per scanner of each scope row', () => {
+    const c = projectResultsFor(stateDir, { ...allProject, id: 'blog' }, doneAt(before(T1)), NOW).summary.coverage;
+    expect(c.outcome).toBe('complete');
+    expect(c.ofRun).toBe('run-1');
+    expect(c.scanners.map((r) => `${r.scope}:${r.id}:${r.state}:${r.reason}`)).toEqual([
+      'codeBugs:semgrep:ran:null',
+      'leaks:gitleaks:ran:null',
+      'parts:npm_audit:ran:null',
+      'parts:trivy_fs:ran:null',
+      'infraCode:checkov:ran:null',
+      'infraCode:trivy_config:ran:null',
+      'infraCode:zizmor:ran:null',
+    ]);
+  });
+
+  it('a failed trivy_fs → row failed / exit-code, outcome partial, no stderr, no head', () => {
+    const r = projectResultsFor(stateDir, { ...allProject, id: 'trivyfail' }, doneAt(before(T3)), NOW);
+    const c = r.summary.coverage;
+    expect(c.outcome).toBe('partial');
+    expect(c.scanners.find((x) => x.id === 'trivy_fs')).toEqual({ id: 'trivy_fs', scope: 'parts', state: 'failed', reason: 'exit-code' });
+    const json = JSON.stringify(r);
+    expect(json).not.toContain(STDERR);
+    expect(json).not.toContain('trivy exited');
+    for (const row of c.scanners) expect(Object.keys(row).sort()).toEqual(['id', 'reason', 'scope', 'state']);
+  });
+
+  it('all failed → none; a skip → partial with its category', () => {
+    expect(projectResultsFor(stateDir, { ...allProject, id: 'allfail' }, doneAt(before(T3), 'failed', 'scan_failed'), NOW).summary.coverage.outcome).toBe('none');
+    const s = projectResultsFor(stateDir, { ...allProject, id: 'skip' }, doneAt(before(T3)), NOW).summary.coverage;
+    expect(s.outcome).toBe('partial');
+    expect(s.scanners.find((x) => x.id === 'zizmor')).toMatchObject({ state: 'skipped', reason: 'not-configured' });
+  });
+
+  it('a scanner the admin left out is disabled with the reason from the saved facts, or not_checked without facts', () => {
+    const withFacts = projectResultsFor(stateDir, { id: 'parts', scope: ['parts'], scanners: ['trivy_fs'], facts: { gitRepo: true, npmLockfile: false } }, doneAt(before(T3)), NOW).summary.coverage;
+    expect(withFacts.scanners).toEqual([
+      { id: 'npm_audit', scope: 'parts', state: 'disabled', reason: 'no_lockfile' },
+      { id: 'trivy_fs', scope: 'parts', state: 'ran', reason: null },
+    ]);
+    expect(withFacts.outcome).toBe('complete');
+    const noFacts = projectResultsFor(stateDir, { id: 'parts', scope: ['parts'], scanners: ['trivy_fs'] }, doneAt(before(T3)), NOW).summary.coverage;
+    expect(noFacts.scanners[0]).toEqual({ id: 'npm_audit', scope: 'parts', state: 'disabled', reason: 'not_checked' });
+    const noGit = projectResultsFor(stateDir, { id: 'blog', scope: ['leaks'], scanners: [], facts: { gitRepo: false, npmLockfile: true } }, doneAt(before(T1)), NOW).summary.coverage;
+    expect(noGit.scanners).toEqual([{ id: 'gitleaks', scope: 'leaks', state: 'disabled', reason: 'no_git' }]);
+    const noGitNoFacts = projectResultsFor(stateDir, { id: 'blog', scope: ['leaks'], scanners: [] }, doneAt(before(T1)), NOW).summary.coverage;
+    expect(noGitNoFacts.scanners).toEqual([{ id: 'gitleaks', scope: 'leaks', state: 'disabled', reason: 'not_checked' }]);
+  });
+
+  it('a report older than the latest run, or a run still going, has ofRun null', () => {
+    const after = new Date(T3.getTime() + 60_000);
+    const old = projectResultsFor(stateDir, { ...allProject, id: 'trivyfail' }, doneAt(after, 'failed', 'scan_failed'), NOW).summary.coverage;
+    expect(old.ofRun).toBeNull();
+    expect(old.outcome).toBe('partial');
+    const running = projectResultsFor(stateDir, { ...allProject, id: 'trivyfail' }, { runId: 'run-2', state: 'running', reason: 'ok', startedAt: before(T3).toISOString(), endedAt: null }, NOW).summary.coverage;
+    expect(running.ofRun).toBeNull();
+    const idle = projectResultsFor(stateDir, { ...allProject, id: 'trivyfail' }, { state: 'idle' }, NOW).summary.coverage;
+    expect(idle.ofRun).toBeNull();
+  });
+
+  it('no report → unknown, ofRun null, no rows; a broken report → unknown', () => {
+    for (const id of ['never-ran', 'broken']) {
+      const c = projectResultsFor(stateDir, { ...allProject, id }, doneAt(before(T1)), NOW).summary.coverage;
+      expect(c).toEqual({ ofRun: null, outcome: 'unknown', scanners: [] });
+    }
+  });
+
+  it('a readable report without the index gives coverage as usual', () => {
+    const r = projectResultsFor(stateDir, { ...allProject, id: 'noindex' }, doneAt(before(T3)), NOW).summary;
+    expect(r.problems).toEqual(['index_missing']);
+    expect(r.coverage.outcome).toBe('complete');
+    expect(r.coverage.ofRun).toBe('run-1');
   });
 });

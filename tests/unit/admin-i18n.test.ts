@@ -10,6 +10,8 @@ import { APP_JS, I18N_JS, INDEX_HTML } from '../../src/admin/ui/assets.js';
 import { RUN_REASONS } from '../../src/admin/launch.js';
 import { RESULTS_PROBLEMS, SEVERITIES } from '../../src/admin/results.js';
 import { SCOPE_IDS } from '../../src/admin/projects.js';
+import { REASON_CATEGORIES } from '../../src/core/history.js';
+import { ALL_SCANNERS } from '../../src/init/wizard.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 type Catalog = Record<string, string>;
@@ -27,11 +29,18 @@ const DYNAMIC: Record<string, readonly string[]> = {
   'role.': ['admin'],
   'sev.': SEVERITIES,
   'scan.': ['new', 'continuing'],
-  'runStatus.': ['queued', 'running', 'succeeded', 'failed'],
+  'runStatus.': ['queued', 'running', 'succeeded', 'partial', 'failed'],
+  // §10.1: the checks of the run (state badge, reason, hint, plain scanner name).
+  // cell.disabled is not shipped: a disabled check reads admin.run.off (the mock's text says 'Off in config').
+  'cell.': ['ran', 'partial', 'skipped', 'failed', 'not_implemented', 'no_record'],
+  'admin.scanReason.': [...REASON_CATEGORIES, 'no_lockfile', 'no_git', 'not_checked'],
+  'admin.scanHint.': ['trivy_fs', 'retry'],
+  'admin.scanner.': ALL_SCANNERS,
   'easy.plan.': SCOPE_IDS.flatMap((id) => [id, id + 'Help']),
   'wiz.step.': ['source', 'components', 'review'],
-  'wiz.stepHelp.': ['source', 'components'],
-  'admin.wiz.stepHelp.': ['scope', 'review'],
+  // §10.6 P2-1: the components step help moved to an admin key (no templates, no merging in this version).
+  'wiz.stepHelp.': ['source'],
+  'admin.wiz.stepHelp.': ['components', 'scope', 'review'],
   'admin.reason.': [...new Set([...RUN_REASONS, ...SOURCE_REASONS, ...CREATE_ERRORS])],
   'admin.results.problem.': RESULTS_PROBLEMS,
 };
@@ -96,6 +105,40 @@ describe('admin i18n catalogs', () => {
     expect(INDEX_HTML.indexOf('/assets/i18n.js')).toBeGreaterThan(0);
     expect(INDEX_HTML.indexOf('/assets/i18n.js')).toBeLessThan(INDEX_HTML.indexOf('/assets/app.js'));
   });
+
+  // §10.4 P1-3: plain Japanese. Only placeholders are stripped; commands with these words are shown with code().
+  it('no shipped Japanese string has a packed word or a stray English word', () => {
+    const bad = /検査器|置き場|書き切り|開いている数|\b(repository|repo|project|service|commit|workflow|SQL injection)\b/i;
+    for (const [k, v] of Object.entries(shipped.ja)) expect(v.replace(/\{[^}]*\}/g, ''), k).not.toMatch(bad);
+  });
+
+  it('§10.4: keys the UI stopped using leave both shipped catalogs and app.js (the mock keeps them)', () => {
+    const gone = [
+      'runs.queued', 'setup.step1', 'setup.step2',
+      // §10.6: replaced by admin.* keys that do not name templates, merging or a repository.
+      'wiz.stepHelp.components', 'wiz.detectTitle', 'wiz.detectHelp', 'comp.path', 'wiz.errNoComponents', 'excl.busy',
+    ];
+    for (const k of gone) {
+      expect(shipped.en, k).not.toHaveProperty([k]);
+      expect(shipped.ja, k).not.toHaveProperty([k]);
+      expect(APP_JS, k).not.toMatch(new RegExp(`['"]${k.replace(/\./g, '\\.')}['"]`));
+      expect(mock.en, k).toHaveProperty([k]);
+    }
+  });
+
+  it('§10.6 P2-3: "{n} finding(s) are not counted" is shown only when n > 0', () => {
+    expect(APP_JS).toMatch(/\.excluded > 0 \? h\('p', \{ class: 'help', text: t\('results\.excluded'/);
+    expect(APP_JS.match(/t\('results\.excluded'/g)).toHaveLength(1);
+  });
+
+  it('§10.8 P2-8: the setup screen shows the logs command that works from the clone, and no start command', () => {
+    expect(APP_JS).toContain("var SETUP_LOGS_CMD = 'docker compose -f docker/compose.yaml logs admin';");
+    expect(APP_JS).toContain('code(SETUP_LOGS_CMD)');
+    expect(APP_JS).not.toMatch(/up -d admin/);
+    expect(APP_JS).not.toContain("code('docker compose logs admin')");
+    expect(APP_JS).toMatch(/navigator\.clipboard\.writeText\(SETUP_LOGS_CMD\)/);
+    expect(APP_JS).toMatch(/t\('common\.copyFailed'\)/);
+  });
 });
 
 describe('screens against the mock (§5.1)', () => {
@@ -104,14 +147,16 @@ describe('screens against the mock (§5.1)', () => {
     ['locale picker in the shell topbar', /class: 'top-right' }, localePicker\(\)/],
     ['login locale picker', /localePicker\('login-locale'\)/],
     ['setup locale picker', /localePicker\('setup-locale'\)/],
-    ['setup steps naming the log command', /code\('docker compose logs admin'\)/],
+    ['setup steps naming the log command', /var SETUP_LOGS_CMD = 'docker compose -f docker\/compose\.yaml logs admin';[\s\S]*class: 'steps'[\s\S]*code\(SETUP_LOGS_CMD\)/],
     ['projects table columns', /t\('projects\.name'\)[\s\S]*t\('projects\.components'\)[\s\S]*t\('projects\.open'\)[\s\S]*t\('projects\.lastRun'\)/],
     ['wizard stepper and nav', /class: 'stepper'[\s\S]*class: 'wiz-nav'/],
     ['scope plan list', /class: 'plan-list'/],
     ['project run now', /t\('sched\.runNow'\)/],
     ['severity tiles', /class: 'tiles'[\s\S]*'tile sev-tile sev-' \+ s[\s\S]*class: 'tile-label'[\s\S]*class: 'tile-num'[\s\S]*class: 'tile-sub'/],
-    ['findings list', /h\('ul', \{ class: 'f-list' \}, findings\.map\(findingRow\)\)/],
-    ['findings row', /class: 'f-row sev-edge-' \+ x\.severity/],
+    // §10.9: the row also gets the open "Show all" titles of the page.
+    ['findings list', /h\('ul', \{ class: 'f-list' \}, findings\.map\(function \(x, i\) \{ return findingRow\(x, i, titles\); \}\)\)/],
+    // §10.10: the product's rows add the class plain (text and date, no checkbox or actions).
+    ['findings row', /class: 'f-row plain sev-edge-' \+ x\.severity/],
     ['finding row parts', /class: 'f-main'[\s\S]*class: 'f-title'[\s\S]*class: 'f-sub' }, code\(x\.rule\)[\s\S]*class: 'f-meta' }, sevBadge\(x\.severity\), scanBadge\(x\.mark\)/],
   ];
   for (const [name, re] of kept) it(`keeps: ${name}`, () => expect(APP_JS).toMatch(re));

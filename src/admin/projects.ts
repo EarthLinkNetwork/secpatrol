@@ -50,6 +50,8 @@ export interface ProjectRecord {
   scanners: ScannerChoice[];
   /** `target.exclude_paths` of the generated profile (ADR-0011). Absent in records made before it. */
   excludePaths?: ExcludePath[];
+  /** The facts used at create (§10.7). Absent in records made before it: their left-out scanners read not_checked. */
+  facts?: SavedFacts;
   createdAt: string;
 }
 
@@ -59,14 +61,22 @@ export function scopeFromScanners(recommended: readonly ScannerChoice[]): ScopeI
 }
 
 /**
- * Scanners of the chosen rows, in config order. `npm_audit` needs a lockfile (it fails without one),
- * so it is kept only when the facts say there is one; unknown facts drop it.
+ * Scanners of the chosen rows, in config order. `npm_audit` needs a lockfile (it fails without one), and
+ * `gitleaks` needs a git history it can read (§10.7: the same check as its pre-check), so each is kept only
+ * when the facts say so. The facts are always known here: the server never decides on unknown facts.
  */
-export function scannersForScope(scope: readonly ScopeId[], facts: ProjectFacts | null): ScannerChoice[] {
+export function scannersForScope(scope: readonly ScopeId[], facts: ProjectFacts): ScannerChoice[] {
   const set = new Set<ScannerChoice>();
   for (const s of scope) for (const x of SCOPE_SCANNERS[s]) set.add(x);
-  if (!facts?.npmLockfile) set.delete('npm_audit');
+  if (facts.npmLockfile !== true) set.delete('npm_audit');
+  if (facts.gitRepo !== true) set.delete('gitleaks');
   return ALL_SCANNERS.filter((x) => set.has(x));
+}
+
+/** The facts saved with a project (§10.7); the project page's reason for a scanner that is off reads them. */
+export interface SavedFacts {
+  gitRepo: boolean;
+  npmLockfile: boolean;
 }
 
 export function projectsDir(stateDir: string): string {
@@ -190,7 +200,7 @@ export class ProjectStore {
     return existsSync(projectFiles(this.stateDir, id).json) || existsSync(join(this.stateDir, profileName(id)));
   }
 
-  create(input: ProjectInput, source: ProjectSource, facts: ProjectFacts | null): Promise<CreateResult> {
+  create(input: ProjectInput, source: ProjectSource, facts: ProjectFacts): Promise<CreateResult> {
     const run = async (): Promise<CreateResult> => {
       if (this.isTaken(input.id)) return { ok: false, error: 'exists' };
       const rec: ProjectRecord = {
@@ -201,6 +211,7 @@ export class ProjectStore {
         scope: input.scope,
         scanners: scannersForScope(input.scope, facts),
         excludePaths: input.excludePaths,
+        facts: { gitRepo: facts.gitRepo, npmLockfile: facts.npmLockfile },
         createdAt: new Date(this.now()).toISOString(),
       };
       if (rec.scanners.length === 0) return { ok: false, error: 'config_invalid' };

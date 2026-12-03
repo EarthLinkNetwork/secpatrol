@@ -4,9 +4,13 @@
 // LoadedProfile.problems carries fixed Japanese text; it never leaves this module: each problem becomes a
 // reason code that the UI translates.
 import type { Severity } from '../core/finding.js';
-import { buildDashboardData, DEFAULT_MAX_FINDINGS, type DashboardData } from '../dashboard/data.js';
+import type { ReasonCategory } from '../core/history.js';
+import { buildDashboardData, DEFAULT_MAX_FINDINGS, type CellState, type DashboardData } from '../dashboard/data.js';
 import { loadStore } from '../dashboard/load.js';
-import { profileName } from './projects.js';
+import { SCANNER_FINDING_NAMES } from '../core/pipeline.js';
+import { ALL_SCANNERS, type ScannerChoice } from '../init/wizard.js';
+import type { RunStatus } from './launch.js';
+import { profileName, SCOPE_SCANNERS, type ScopeId } from './projects.js';
 
 export const SEVERITIES: readonly Severity[] = ['critical', 'high', 'medium', 'low', 'info'];
 
@@ -21,6 +25,10 @@ export interface ResultFinding {
   severity: Severity;
   mark: ScanMark;
   scanner: string;
+  /** §10.9: the ScannerChoice of `scanner` (the UI shows its plain name); null when unknown. */
+  scannerId: ScannerChoice | null;
+  /** The finding's fingerprint, as the dashboard has it: the key of an open "Show all" row (§10.9). */
+  fingerprint: string;
   rule: string;
   title: string;
   /** `path:line`, `path` or a URL, as the dashboard shows it; '' when the report has none. */
@@ -58,9 +66,117 @@ export interface ResultsSummary {
   problems: ResultsProblem[];
 }
 
+/**
+ * Per scanner of the report: the cell state and the ADR-0008 reason category only (an allow-list: the
+ * cell's `head`, `note`, `uninspected` and `executedChecks` are dropped, so no new Cell field can leak).
+ */
+export type ScannerCells = Record<string, { state: CellState; category: ReasonCategory | null }>;
+
 export interface ProjectResults {
   summary: ResultsSummary;
   findings: ResultFinding[];
+  /** null when there is no readable report (report_missing / report_unreadable). Not sent as is. */
+  cells: ScannerCells | null;
+}
+
+// ---------------------------------------------------------------- coverage (§10.1)
+
+export type ScannerRowState = 'ran' | 'partial' | 'skipped' | 'failed' | 'disabled' | 'not_implemented' | 'no_record';
+export type ScannerRowReason = ReasonCategory | 'no_lockfile' | 'no_git' | 'not_checked';
+
+export interface ScannerRow {
+  id: ScannerChoice;
+  scope: ScopeId;
+  state: ScannerRowState;
+  /** Set for skipped, failed and disabled; null otherwise. */
+  reason: ScannerRowReason | null;
+}
+
+export interface Coverage {
+  /** runId of the latest run when the readable report is its report (run done or failed, reportAt >= startedAt). */
+  ofRun: string | null;
+  outcome: 'complete' | 'partial' | 'none' | 'unknown';
+  /** [] when outcome is 'unknown'. */
+  scanners: ScannerRow[];
+}
+
+/** What coverage needs of a project: the chosen scope rows, the scanners used and the facts saved at create (§10.7). */
+export interface CoverageProject {
+  id: string;
+  scope: readonly ScopeId[];
+  scanners: readonly ScannerChoice[];
+  /** Absent in a project made before the facts were saved: its left-out scanners read `not_checked`. */
+  facts?: { gitRepo: boolean; npmLockfile: boolean } | null;
+}
+
+export interface ProjectSummary extends ResultsSummary {
+  coverage: Coverage;
+}
+
+/** Cell state → row state, one to one (`unreadable` cannot occur with a readable report; it reads as no record). */
+const ROW_STATE: Readonly<Record<CellState, ScannerRowState>> = {
+  ran: 'ran',
+  partial: 'partial',
+  skipped: 'skipped',
+  failed: 'failed',
+  disabled: 'disabled',
+  'not-implemented': 'not_implemented',
+  'no-record': 'no_record',
+  unreadable: 'no_record',
+};
+
+/** Why a scanner of a chosen scope row is off: only what the saved facts say; no facts → not_checked. */
+function disabledReason(id: ScannerChoice, facts: CoverageProject['facts']): ScannerRowReason {
+  if (!facts) return 'not_checked';
+  if (id === 'npm_audit' && facts.npmLockfile === false) return 'no_lockfile';
+  if (id === 'gitleaks' && facts.gitRepo === false) return 'no_git';
+  return 'not_checked';
+}
+
+function rowOf(id: ScannerChoice, scope: ScopeId, cells: ScannerCells, project: CoverageProject): ScannerRow {
+  if (!project.scanners.includes(id)) return { id, scope, state: 'disabled', reason: disabledReason(id, project.facts) };
+  const cell = cells[id] ?? { state: 'no-record' as const, category: null };
+  const state = ROW_STATE[cell.state];
+  if (state === 'skipped' || state === 'failed') return { id, scope, state, reason: cell.category ?? 'other' };
+  if (state === 'disabled') return { id, scope, state, reason: disabledReason(id, project.facts) };
+  return { id, scope, state, reason: null };
+}
+
+/** §10.1: the scanners of the chosen scope with their state in the report, and the derived outcome. */
+export function coverageOf(cells: ScannerCells | null, reportAt: string | null, project: CoverageProject, run: RunStatus): Coverage {
+  if (cells === null || reportAt === null) return { ofRun: null, outcome: 'unknown', scanners: [] };
+  const scanners: ScannerRow[] = [];
+  for (const scope of project.scope) for (const id of SCOPE_SCANNERS[scope]) scanners.push(rowOf(id, scope, cells, project));
+  const used = project.scanners.map((id) => ROW_STATE[(cells[id] ?? { state: 'no-record' as const }).state]);
+  const allRan = used.every((s) => s === 'ran');
+  const someRan = used.some((s) => s === 'ran' || s === 'partial');
+  let outcome: Coverage['outcome'] = 'none';
+  if (allRan) outcome = 'complete';
+  if (!allRan && someRan) outcome = 'partial';
+  // The report is this run's only when the run has ended and the report was written after it started.
+  const ofRun = (run.state === 'done' || run.state === 'failed') && Date.parse(reportAt) >= Date.parse(run.startedAt) ? run.runId : null;
+  return { ofRun, outcome, scanners };
+}
+
+/**
+ * The summary and findings of a project with its coverage: the one builder of both GET /api/projects/:id
+ * and GET /api/projects/:id/findings, so the two answers carry the same coverage (§10.1 API).
+ */
+export function projectResultsFor(
+  stateDir: string,
+  project: CoverageProject,
+  run: RunStatus,
+  now: Date,
+  maxFindings = DEFAULT_MAX_FINDINGS,
+): { summary: ProjectSummary; findings: ResultFinding[] } {
+  const r = projectResults(stateDir, project.id, now, maxFindings);
+  return { summary: { ...r.summary, coverage: coverageOf(r.cells, r.summary.reportAt, project, run) }, findings: r.findings };
+}
+
+/** §10.9: the ScannerChoice whose finding name is `name` (the reverse of SCANNER_FINDING_NAMES); null when none. */
+export function scannerIdOf(name: string): ScannerChoice | null {
+  for (const id of ALL_SCANNERS) if (SCANNER_FINDING_NAMES[id] === name) return id;
+  return null;
 }
 
 /** Maps a problem line of loadProfile / buildDashboardData to its code (the text itself is dropped). */
@@ -107,6 +223,8 @@ export function resultsFromDashboard(data: DashboardData, profile: string): Proj
       severity: row.sev,
       mark,
       scanner: group.scanner,
+      scannerId: scannerIdOf(group.scanner),
+      fingerprint: row.fp,
       rule: group.ruleId,
       title: row.title,
       location: row.loc,
@@ -114,7 +232,14 @@ export function resultsFromDashboard(data: DashboardData, profile: string): Proj
     });
   }
   const newCount = findings.filter((f) => f.mark === 'new').length;
+  const readable = view !== undefined && !problems.includes('report_missing') && !problems.includes('report_unreadable');
+  let cells: ScannerCells | null = null;
+  if (readable) {
+    cells = {};
+    for (const [id, c] of Object.entries(view.cells)) cells[id] = { state: c.state, category: c.category ?? null };
+  }
   return {
+    cells,
     summary: {
       reportAt: view?.reportAt ?? null,
       bySeverity,

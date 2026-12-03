@@ -34,6 +34,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Profile } from '../config/schema.js';
+import { gitRepoProblem } from './git-repo.js';
 import type { ScanExecResult, ScanExecutor, ScannerId } from './pipeline.js';
 import { runZapScan, type ZapFetch } from '../dast/zap-runner.js';
 import { runProwlerScan } from '../cspm/prowler-runner.js';
@@ -173,44 +174,10 @@ export interface ScannerCmd {
 }
 
 /**
- * gitleaks scans git HISTORY: handed a directory it cannot resolve as a git repo (no `.git`, or
- * a worktree gitfile whose `gitdir:` target is outside the container mount), it performs a
- * ~0-byte partial scan and reports `[]` — which reads as a false "0 findings"
- * and marks the whole baseline resolved. Catch both shapes before spawning.
+ * gitleaks scans git HISTORY; the check that its history can be read lives in core/git-repo.ts, so
+ * the admin wizard (detectProject) leaves gitleaks out exactly when this pre-check would fail it.
  */
-function gitRepoPreflight(cwd: string): string | null {
-  const gitPath = join(cwd, '.git');
-  let st;
-  try {
-    st = statSync(gitPath);
-  } catch {
-    return `target ${cwd} is not a git repository (no .git); gitleaks would report an empty partial scan`;
-  }
-  if (st.isDirectory()) return null;
-  // `.git` is a worktree/submodule gitfile — verify its gitdir pointer resolves.
-  // Only a regular file is safe to read. A FIFO/socket/device named `.git` lets statSync return
-  // (so we reach here) but blocks readFileSync forever waiting for a writer — the preflight would
-  // hang and never return FAILED. Anything that is neither a directory nor a regular file cannot be
-  // a valid gitfile, so treat it as an unresolvable git repo without ever opening it.
-  if (!st.isFile()) {
-    return `target ${cwd} has a .git that is neither a directory nor a regular file; gitleaks cannot resolve it as a git repository`;
-  }
-  let content: string;
-  try {
-    content = readFileSync(gitPath, 'utf8');
-  } catch {
-    return `target ${cwd} has an unreadable .git gitfile (cannot verify its gitdir pointer)`;
-  }
-  const m = /^gitdir:\s*(.+?)\s*$/m.exec(content);
-  if (!m) {
-    return `target ${cwd} has a .git gitfile without a gitdir pointer`;
-  }
-  const gitdir = resolve(cwd, m[1]!);
-  if (!existsSync(gitdir)) {
-    return `target ${cwd} points at gitdir ${gitdir}, which does not exist (worktree checkout whose repository is not mounted)`;
-  }
-  return null;
-}
+const gitRepoPreflight = gitRepoProblem;
 
 /** The note a zizmor run carries when the target has nothing for zizmor to audit. */
 export const ZIZMOR_NOTHING_NOTE = 'no GitHub Actions workflows to audit';

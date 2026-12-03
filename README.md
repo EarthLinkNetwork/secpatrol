@@ -30,6 +30,7 @@ docker compose -f docker/compose.yaml logs admin    # prints a one-time setup to
 
 The image is `ghcr.io/earthlinknetwork/secpatrol:main` (linux/amd64; on Apple silicon Docker runs it
 through emulation). To update later, run the same `pull` and `up -d admin` again.
+On Apple silicon, signing in and creating the admin can take about a minute, because the password check runs through emulation of the Intel image.
 
 **2. Make your admin account.** Open <http://127.0.0.1:8787>, enter the setup token, your name, email and
 password, and press **Create admin and sign in**.
@@ -540,6 +541,7 @@ docker compose -f docker/compose.yaml logs admin    # 一度だけ使えるセ�
 
 イメージは `ghcr.io/earthlinknetwork/secpatrol:main` です（linux/amd64。Apple silicon の Mac では Docker が
 x86 のまねで動かします）。新しい版にするときは、同じ `pull` と `up -d admin` をもう一度打ちます。
+Apple silicon の Mac では、Intel 向けの image を変換しながら動かすため、サインインと管理者の作成に 1 分ほどかかることがあります。
 
 **2. 管理者を作る。** <http://127.0.0.1:8787> を開き、セットアップトークン・名前・メールアドレス・パスワードを入れて、
 **管理者を作成してサインイン** を押します。

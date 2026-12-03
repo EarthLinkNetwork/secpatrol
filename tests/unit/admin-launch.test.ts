@@ -71,7 +71,7 @@ async function makeProject(id: string, source: ProjectSource): Promise<void> {
   const r = await new ProjectStore(stateDir).create(
     { id, description: '', components: [{ name: 'app', path: '.', languages: ['javascript'] }], scope: ['leaks'] },
     source,
-    null,
+    { npmLockfile: false, githubWorkflows: false, infraAsCode: false, gitRepo: true },
   );
   expect(r.ok).toBe(true);
 }

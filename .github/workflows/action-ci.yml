@@ -81,8 +81,9 @@ jobs:
           else
             npx playwright install chromium
           fi
-          # The admin browser test needs docker; it has its own job (admin-browser) below.
-          npx vitest run -c vitest.browser.config.ts tests/browser/dashboard.browser.ts
+          # The docker admin browser test has its own job (admin-browser) below; the admin UI harness
+          # (docs/specs/admin-ui-min.md §10.11) runs in-process with a stub launcher and needs no docker.
+          npx vitest run -c vitest.browser.config.ts tests/browser/dashboard.browser.ts tests/browser/admin-ui.browser.ts
       # 回帰の test: scan action の dotvault モードは、呼び出し側の
       # workspace に project-config.json が無くても `dotvault run -p <project> -E <env>` が動く版で無いと
       # VALIDATION_ERROR で落ちる (0.16.0 より古い版はそうなる・0.16.0 以上は -p/-E だけで認証の段へ進む)。

@@ -190,6 +190,16 @@ describe('POST /api/detect', () => {
     expect(r.json.detectionId).toMatch(/^[0-9a-f]{32}$/);
   });
 
+  it('§10.7: answers the facts the scope step needs (gitRepo, npmLockfile)', async () => {
+    const shop = await api('POST', '/api/detect', { source: { kind: 'path', path: 'shop' } });
+    expect(shop.json.facts).toEqual({ gitRepo: true, npmLockfile: false });
+    const blog = await api('POST', '/api/detect', { source: { kind: 'path', path: 'blog' } });
+    expect(blog.json.facts).toEqual({ gitRepo: false, npmLockfile: false });
+    expect(blog.json.scope).not.toContain('leaks');
+    const url = await api('POST', '/api/detect', { source: { kind: 'url', url: 'https://good.example/acme/shop.git' } });
+    expect(url.json.facts).toEqual({ gitRepo: true, npmLockfile: true });
+  });
+
   it('refuses a bad path or URL with a reason code and never echoes the value', async () => {
     for (const [source, reason] of [
       [{ kind: 'path', path: '../etc' }, 'path_invalid'],
@@ -246,6 +256,27 @@ describe('POST /api/projects', () => {
     expect((list.json.projects as Array<{ id: string }>).map((x) => x.id)).toEqual(['shop']);
     const audit = readFileSync(join(stateDir, 'admin', 'audit.jsonl'), 'utf8');
     expect(audit).toContain('"event":"project.created","target":"shop"');
+  });
+
+  it('§10.7: a URL source without a known detection answers 409 detection_expired and writes nothing', async () => {
+    const src = { kind: 'url', url: 'https://good.example/acme/shop.git' };
+    for (const detectionId of [undefined, 'f'.repeat(32)]) {
+      const r = await api('POST', '/api/projects', project('remote', src, { detectionId, scope: ['leaks'] }));
+      expect(r.status).toBe(409);
+      expect(r.json).toEqual({ error: 'detection_expired' });
+    }
+    expect(existsSync(join(stateDir, 'admin', 'projects', 'remote.json'))).toBe(false);
+    expect(existsSync(join(stateDir, 'admin', 'projects', 'remote.yaml'))).toBe(false);
+  });
+
+  it('§10.7: a path source without a detection is looked at again and its facts are saved', async () => {
+    const r = await api('POST', '/api/projects', project('blog', { kind: 'path', path: 'blog' }, { components: [{ name: 'app', path: '.', languages: ['go'] }], scope: ['leaks', 'codeBugs'] }));
+    expect(r.status).toBe(201);
+    const rec = JSON.parse(readFileSync(join(stateDir, 'admin', 'projects', 'blog.json'), 'utf8')) as Record<string, unknown>;
+    expect(rec.facts).toEqual({ gitRepo: false, npmLockfile: false });
+    expect(rec.scanners).toEqual(['semgrep']);
+    const g = await api('GET', '/api/projects/blog');
+    expect(g.json.project).toMatchObject({ scope: ['codeBugs', 'leaks'], scanners: ['semgrep'] });
   });
 
   it('uses the lockfile seen by the URL detection for npm_audit', async () => {

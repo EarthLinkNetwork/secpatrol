@@ -31,6 +31,13 @@ describe('admin UI assets', () => {
     expect(INDEX_HTML).toContain('<link rel="stylesheet" href="/assets/styles.css">');
   });
 
+  it('§10.10: at 800 px and below the topbar stands above the open menu, so the menu button can close it', () => {
+    const block = /@media \(max-width: 800px\) \{([\s\S]*?)\n\}/.exec(STYLES_CSS)?.[1] ?? '';
+    const z = (sel: string): number => Number(new RegExp('^\\s*' + sel.replace('.', '\\.') + ' \\{[^}]*z-index: (\\d+)', 'm').exec(block)?.[1] ?? NaN);
+    expect(z('.sidenav')).toBeGreaterThan(0);
+    expect(z('.topbar')).toBeGreaterThan(z('.sidenav'));
+  });
+
   it('keeps the mock stylesheet otherwise unchanged (same class names apply)', () => {
     const mock = readFileSync(join(root, 'docs', 'mocks', 'admin-ui', 'styles.css'), 'utf8');
     const mockRules = mock.split('\n').filter((l) => !/mock/.test(l));

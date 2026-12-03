@@ -4,6 +4,7 @@
 // except `detectProject`, which only reads the file tree; the CLI asks the questions.
 import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { gitRepoProblem } from '../core/git-repo.js';
 
 export type ScannerChoice = 'npm_audit' | 'semgrep' | 'gitleaks' | 'trivy_fs' | 'zizmor' | 'checkov' | 'trivy_config';
 
@@ -14,7 +15,7 @@ export interface ProjectFacts {
   githubWorkflows: boolean;
   /** *.tf, Dockerfile, k8s/helm manifests, CloudFormation */
   infraAsCode: boolean;
-  /** a .git directory or file (gitleaks reads the history) */
+  /** a git history gitleaks can read: a .git directory, or a .git file whose gitdir exists (core/git-repo.ts) */
   gitRepo: boolean;
 }
 
@@ -37,7 +38,7 @@ export function detectProject(dir: string, maxEntries = 20000): ProjectFacts {
     npmLockfile: existsSync(join(dir, 'package-lock.json')) || existsSync(join(dir, 'npm-shrinkwrap.json')),
     githubWorkflows: false,
     infraAsCode: false,
-    gitRepo: existsSync(join(dir, '.git')),
+    gitRepo: gitRepoProblem(dir) === null,
   };
   const wf = join(dir, '.github', 'workflows');
   try {
