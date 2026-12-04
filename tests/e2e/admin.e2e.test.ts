@@ -130,6 +130,7 @@ beforeAll(async () => {
   mkdirSync(scanRoot, { recursive: true });
   makeTarget('shop');
   makeTarget('blog');
+  makeTarget('nightly');
   port = await freePort();
   origin = `http://localhost:${port}`;
   child = spawn(
@@ -154,7 +155,9 @@ afterAll(async () => {
 
 describe('admin service over its API (built CLI, no docker)', () => {
   it('serves the page, the catalogs and healthz, and refuses the API without a session', async () => {
-    expect((await call('GET', '/healthz')).text).toBe('ok');
+    const health = await call('GET', '/healthz');
+    expect(health.status).toBe(200);
+    expect(health.json).toEqual({ ok: true, schedulerTickAgeSeconds: expect.any(Number) });
     const page = await call('GET', '/');
     expect(page.status).toBe(200);
     expect(page.text).toContain('<script src="/assets/i18n.js"></script>');
@@ -300,6 +303,50 @@ describe('admin service over its API (built CLI, no docker)', () => {
     expect(summary.existing).toBe(findings.length);
     expect(findings.every((f) => f.mark === 'existing')).toBe(true);
   });
+
+  // docs/specs/admin-schedule-and-external-store.md §7 (End to end): a project with a daily schedule a minute or two
+  // ahead shows a new run in its results without any click. The real clock and the real 30 s timer are used (no hook).
+  it.skipIf(!HAS_GITLEAKS)('a daily schedule a minute ahead starts a scan by itself: a "schedule" run with results, no click', async () => {
+    const det = await api('POST', '/api/detect', { source: { kind: 'path', path: 'nightly' } });
+    expect(det.status).toBe(200);
+    const components = det.json.components as { name: string; path: string; languages: string[] }[];
+    const due = new Date(Date.now() + (new Date().getUTCSeconds() < 20 ? 60_000 : 120_000));
+    const time = `${String(due.getUTCHours()).padStart(2, '0')}:${String(due.getUTCMinutes()).padStart(2, '0')}`;
+    const created = await api('POST', '/api/projects', {
+      id: 'nightly',
+      description: 'Fictional nightly',
+      source: { kind: 'path', path: 'nightly' },
+      components: components.map((c) => ({ name: c.name, path: c.path, languages: c.languages })),
+      scope: ['leaks'],
+      runNow: false,
+      schedule: { kind: 'daily', time, tz: 'UTC' },
+    });
+    expect(created.status, JSON.stringify(created.json)).toBe(201);
+    const before = await api('GET', '/api/projects/nightly');
+    expect((before.json.run as { state: string }).state).toBe('idle');
+    // The run appears with nobody pressing anything: within the due minute plus one 30 s tick plus the scan.
+    const run = await waitFor(
+      'the scheduled run of nightly',
+      async () => {
+        const r = await api('GET', '/api/projects/nightly');
+        const st = (r.json.run as { state: string }).state;
+        return st === 'done' || st === 'failed' ? (r.json.run as { state: string; reason: string }) : null;
+      },
+      240_000,
+    );
+    expect(run).toEqual(expect.objectContaining({ state: 'done', reason: 'ok' }));
+    const runs = readdirSync(join(stateDir, 'admin', 'runs', 'nightly')).filter((f) => f.endsWith('.json'));
+    expect(runs).toHaveLength(1);
+    const rec = JSON.parse(readFileSync(join(stateDir, 'admin', 'runs', 'nightly', runs[0]!), 'utf8')) as { trigger: string };
+    expect(rec.trigger).toBe('schedule');
+    const after = await api('GET', '/api/projects/nightly');
+    expect((after.json.schedule as { lastStarted: string | null }).lastStarted).not.toBeNull();
+    expect((after.json.results as { open: number; reportAt: string | null }).reportAt).not.toBeNull();
+    expect((after.json.results as { open: number }).open).toBeGreaterThan(0);
+    // The scan just finished: nothing is stale.
+    expect(after.json.staleness).toEqual({ stale: false });
+    expect((await call('GET', '/healthz')).status).toBe(200);
+  }, 300_000);
 
   it('sign out ends the session: the API answers 401 again', async () => {
     expect((await api('POST', '/api/logout', {})).status).toBe(200);

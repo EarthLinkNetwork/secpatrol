@@ -38,7 +38,8 @@ password, and press **Create admin and sign in**.
 **3. Add your project.** Press **Add project**. Enter a **Project ID** (lowercase letters, digits and hyphens, for example `my-app`), choose **A local path
 inside the scan-target directory**, and type the name of a folder under `SCAN_TARGET` (for example `my-app`).
 Press **Next**. On the next step press **Detect components**: secpatrol finds the languages in the code and
-chooses what to check for you. Press **Next** until the last step.
+chooses what to check for you. Press **Next** until the **Schedule** step, and **keep Every day** (03:00 in
+the time zone of your browser; you can change it any time on the project page). Press **Next** to the last step.
 
 <p>
 <img src="docs/images/admin-en-wizard-source.png" width="49%" alt="Step 1 of Add project: the project ID and the folder">
@@ -49,10 +50,19 @@ chooses what to check for you. Press **Next** until the last step.
 the scan ends, the project page shows the number of problems by severity and the list of problems (the picture
 at the top). Press **Run now** later: only the problems found since the last scan are marked **New**.
 
-That is all. Everything after this — the command line, daily runs, GitHub Actions, notifications and the
-settings — is optional. The admin screen does not run scans on a schedule yet, and the `scheduler` does not run
-projects made in the admin screen. To check every day, set the repository up for the `scheduler` or GitHub Actions
-as in [Other ways to use it](#other-ways-to-use-it-optional).
+That is all: **daily scans are running.** As long as the admin service is up (`docker compose -f
+docker/compose.yaml up -d admin`), it starts the scan of every project by itself at the time set on the
+**Schedule** step, with no crontab line and no other container. If the computer was off at that time, one missed
+scan starts when the service is back (if it is less than 24 hours late). The screen warns when a project has
+not been scanned for more than 2 days (8 days for a weekly schedule): the **Not scanned recently** card and
+the warning at the top of the project page.
+
+The admin service has to be running for this: when it is down nothing on the screen can warn you. Point an
+outside monitor at `GET /healthz` (see [Admin UI](#admin-ui)); secpatrol does not ship one.
+
+Everything else is optional, and each is **another way to run the same checks**, not a step you owe: the command
+line, the crontab `scheduler` (it runs `/app/secscan.yaml`, not the projects made in the admin screen), GitHub
+Actions, notifications and the settings. See [Other ways to use it](#other-ways-to-use-it-optional).
 
 
 ## What it does
@@ -439,10 +449,10 @@ scanner's stderr is not shown — read it in the CI log). See ADR-0008.
 
 A web admin for people who do not use the command line ([spec](docs/specs/admin-ui-min.md)). This version
 has the first-admin setup, sign-in and sign-out, the **Add project** wizard (source → detected languages →
-what to scan → review → create), scans started from the screen, and a project page with the counts by
-severity and the findings marked new or existing. It does not have more users, stored credentials,
-schedules, triage or reports yet; projects made here are not run by the `scheduler`. The scans run as child
-processes of the admin service for now (ADR-0009 Amendment E). Run it **from the secpatrol clone**:
+what to scan → schedule → review → create), scans started from the screen **or on a schedule**, and a project
+page with the counts by severity and the findings marked new or existing. It does not have more users, stored
+credentials, free cron expressions, triage or reports yet. The scans run as child processes of the admin
+service for now (ADR-0009 Amendment E). Run it **from the secpatrol clone**:
 
 ```bash
 cd /path/to/secpatrol
@@ -460,13 +470,64 @@ docker compose -f docker/compose.yaml logs admin                                
 - After 5 failed sign-ins (per email and per address) sign-in waits 60 seconds. Sessions end after 12 hours
   without use and 7 days after sign-in.
 - Name the service: a bare `docker compose up` also starts the one-shot `secscan` scan and the
-  `scheduler`, as before.
+  `scheduler`, as before. They never scan the same profile as the admin: the crontab `scheduler` runs
+  `/app/secscan.yaml`, the admin runs its own `p-*` profiles.
+- Schedules (docs/specs/admin-schedule-and-external-store.md): each project has one schedule: **every day**,
+  **every week** on a chosen weekday, or **manual only**, at a time in one time zone (default: that of the browser
+  that makes it; summer time is followed). Set it in the wizard (default every day at 03:00) and change, pause
+  or resume it on the project page. A due time that meets a running scan of the same project is left out and
+  shown with its reason; a missed due time starts once after downtime if it is less than 24 hours old; scheduled
+  scans due together run `SECPATROL_ADMIN_MAX_PARALLEL` (default 2) at a time. Each run keeps its report folder;
+  the newest `SECPATROL_ADMIN_KEEP_RUNS` (default 30) runs of a project are kept and older ones are deleted.
+  With many repositories (a queue longer than a night), scan them from CI instead.
+- `GET /healthz` (no sign-in, no project data) answers JSON: `200 {"ok":true,"schedulerTickAgeSeconds":n}`,
+  or `503` with `"reason":"scheduler_stalled"` (the timer has not ticked for 120 s) or
+  `"state_write_failing"` (a schedule state file cannot be written). The compose healthcheck turns `unhealthy`
+  on a `503`. Nothing restarts the admin; an operator or an outside monitor acts on it.
 - The port is published on `127.0.0.1` only, and the service answers only requests whose `Host` is
   `localhost` or `127.0.0.1`. There is no TLS and no remote access in this version.
 - The admin keeps its data under `/state/admin/` in the `secscan-state` volume, and runs on its own
   network `admin-net` that no other service joins. CI checks both rules on `docker/compose.yaml`.
 - Profile names starting with `p-` are reserved for projects made in the admin UI; the admin warns in its
   log if your CLI config uses one.
+
+### Show scans that ran elsewhere ("Scanned elsewhere", read only)
+
+If CI already scans your repositories with `store.kind: git`, the admin can show those results next to its own
+projects ([spec](docs/specs/admin-schedule-and-external-store.md)). `store-sync` copies the git store every 30
+minutes with `secscan store pull`; the admin mounts the copy read-only. The git token goes to `store-sync` only.
+
+```bash
+export SECPATROL_REPORTS_REPO=acme/scan-results   # owner/name on github.com
+export SECPATROL_REPORTS_TOKEN=...                     # read-only token (private repositories)
+docker compose -f docker/compose.yaml -f docker/compose.external-store.yaml up -d admin store-sync
+```
+
+Optional: `SECPATROL_REPORTS_BRANCH` (default `main`), `SECPATROL_REPORTS_BRANCHES` (comma-separated globs such as
+`state-*`), `SECPATROL_REPORTS_PATH_PREFIX` (default `secpatrol`), `SECPATROL_STORE_SYNC_MINUTES` (default 30).
+A branch with a symlink or a submodule is refused; a branch that cannot be fetched keeps its previous copy, so its
+results turn "not scanned recently" (2 days) instead of vanishing. The reason is in `docker compose logs store-sync`.
+
+### Open the admin from other machines (view only, TLS only)
+
+Opt-in, and only for an admin that runs no scanner (`SECPATROL_ADMIN_MODE=view`; ADR-0009 Amendment F). In view
+mode the admin starts no scan and no scheduler; the wizard, Run now and schedule routes answer `409 view_only`.
+
+```bash
+export SECPATROL_ADMIN_ALLOWED_HOSTS=secpatrol.example.com   # set by you: the name people type
+export SECPATROL_PROXY_SITE=secpatrol.example.com
+docker compose -f docker/compose.yaml -f docker/compose.proxy.yaml up -d admin proxy   # add -f docker/compose.external-store.yaml for Scanned elsewhere
+```
+
+- `SECPATROL_ADMIN_ALLOWED_HOSTS` (host names, no ports or wildcards) and `SECPATROL_ADMIN_SECURE_COOKIE=1` are set
+  by you (the override defaults the cookie to 1 and the mode to `view`); the admin refuses to start with the first
+  unless the cookie is `1` and the mode is `view`. `SECPATROL_ADMIN_TRUSTED_PROXY` is set by the override to the
+  proxy's fixed address; only requests from it may carry `X-Forwarded-For` (used as the sign-in rate-limit key).
+- `proxy` (Caddy, TLS on host port 8443 by default, `SECPATROL_PROXY_PORT`) is the only other service on
+  `admin-net`. Its certificate is Caddy's internal CA, or yours: files in `docker/proxy/certs/` and
+  `SECPATROL_PROXY_TLS="/certs/fullchain.pem /certs/key.pem"`.
+- The admin's own port stays on `127.0.0.1`. When the admin service itself is down nothing on screen can warn:
+  watch `GET /healthz` from outside (view mode answers `{"ok":true,"mode":"view"}`).
 
 ## Supply chain & hardening
 
@@ -549,7 +610,8 @@ Apple silicon の Mac では、Intel 向けの image を変換しながら動か
 **3. プロジェクトを追加する。** **プロジェクトを追加** を押します。**プロジェクト ID**（英小文字・数字・ハイフン。たとえば `my-app`）を入れ、
 **検査対象ディレクトリ内のローカルのパス** を選び、`SCAN_TARGET` の中のフォルダの名前（たとえば `my-app`）を入れて
 **次へ** を押します。次の画面で **コンポーネントを検出** を押すと、コードの言語を見つけて、何を検査するかを選んでくれます。
-あとは最後の画面まで **次へ** を押します。
+**スケジュール** の画面まで **次へ** を押し、**毎日** のまま進めます（ブラウザのタイムゾーンの 03:00。あとでプロジェクトの
+ページからいつでも変えられます）。最後の画面まで **次へ** を押します。
 
 <p>
 <img src="docs/images/admin-ja-wizard-source.png" width="49%" alt="プロジェクトを追加の手順 1。プロジェクト ID とフォルダ">
@@ -560,9 +622,18 @@ Apple silicon の Mac では、Intel 向けの image を変換しながら動か
 プロジェクトのページに重大度ごとの問題の数と、問題の一覧が出ます（上の画像）。あとで **今すぐ実行** を押すと、前の検査から
 新しく見つかった問題にだけ **新規** の印が付きます。
 
-これで終わりです。ここから下（命令での使い方・毎日の検査・GitHub Actions・通知・設定）は、使いたい人だけが読めば十分です。
-管理画面はまだ決まった時刻に検査しません。また、`scheduler` は管理画面で作ったプロジェクトを回しません。毎日チェックするなら、
-[ほかの使い方](#ほかの使い方任意) のとおりに、`scheduler` か GitHub Actions 用にリポジトリを設定します。
+これで終わりです。**毎日の検査が動いています。** 管理画面の service が動いている間（`docker compose -f
+docker/compose.yaml up -d admin`）、**スケジュール** の画面で決めた時刻に、すべてのプロジェクトの検査を管理画面が自分で始めます。
+crontab の行も、ほかのコンテナも要りません。その時刻にコンピューターが止まっていたら、service が戻った時に、見逃した検査を
+1 回だけ始めます（遅れが 24 時間より短い時）。プロジェクトが 2 日より長く（毎週のスケジュールなら 8 日より長く）検査されていないと、
+画面が知らせます（**最近検査していないもの** のカードと、プロジェクトのページの上の警告）。
+
+これは管理画面の service が動いていることが前提です。止まっている間は、画面は何も知らせられません。外の監視から
+`GET /healthz` を見てください（[管理画面](#管理画面)）。secpatrol にその監視は付いていません。
+
+ほかはすべて任意で、どれも**同じ検査を動かす別の方法**です（やらなければならない手順ではありません）。命令での使い方、
+crontab の `scheduler`（`/app/secscan.yaml` を回します。管理画面で作ったプロジェクトは回しません）、GitHub Actions、通知、設定。
+[ほかの使い方](#ほかの使い方任意) を見てください。
 
 
 ### できること
@@ -762,10 +833,9 @@ docker compose -f docker/compose.yaml run --rm dashboard             # volume se
 
 命令行を使わない人のための web の管理画面です（[仕様](docs/specs/admin-ui-min.md)）。この版にあるのは、最初の
 管理者の作成・sign-in と sign-out・**プロジェクトを追加** の wizard（source → 見つけた言語 → 何を検査するか →
-確認 → 作成）・画面からの検査・重大度ごとの件数と新規/既存の印の付いた指摘の一覧のページです。利用者の追加・
-資格情報の保存・schedule・指摘の消し込み・報告書はまだありません。ここで作ったプロジェクトは `scheduler` では
-走りません。検査は当面、管理画面の service の子 process で走ります（ADR-0009 Amendment E）。**secpatrol を
-clone した dir で**打ちます:
+確認 → 作成）・画面からの検査、**決めた時刻の自動の検査**・重大度ごとの件数と新規/既存の印の付いた指摘の一覧の
+ページです。利用者の追加・資格情報の保存・自由な cron 式・指摘の消し込み・報告書はまだありません。検査は当面、管理画面の
+service の子 process で走ります（ADR-0009 Amendment E）。**secpatrol を clone した dir で**打ちます:
 
 ```bash
 cd /path/to/secpatrol
@@ -783,13 +853,58 @@ docker compose -f docker/compose.yaml logs admin                                
 - sign-in に 5 回失敗すると（メールアドレスごと・接続元ごと）60 秒待ちになります。session は 12 時間使わないか、
   sign-in から 7 日で切れます。
 - service の名前を付けて起動します。名前を付けない `docker compose up` は、今まで通り 1 回だけの検査 `secscan` と
-  `scheduler` も起動します。
+  `scheduler` も起動します。両者が同じ profile を検査することはありません。crontab の `scheduler` は
+  `/app/secscan.yaml` を、管理画面は自分の `p-*` の profile を回します。
+- スケジュール（docs/specs/admin-schedule-and-external-store.md）：プロジェクトごとに 1 つ。**毎日**・曜日を選ぶ**毎週**・
+  **手動のみ**のどれかを、1 つのタイムゾーンの時刻で決めます（既定は作ったブラウザのタイムゾーン。夏時間に合わせます）。
+  wizard で決め（既定は毎日 03:00）、プロジェクトのページで変更・一時停止・再開します。同じプロジェクトの検査が動いている
+  最中に来た時刻は見送り、理由つきで画面に出ます。止まっていた間に過ぎた時刻は、24 時間より古くなければ 1 回だけ始めます。
+  同じ時刻に重なった検査は `SECPATROL_ADMIN_MAX_PARALLEL`（既定 2）ずつ走ります。各回の報告のフォルダは残り、プロジェクトごとに
+  新しい `SECPATROL_ADMIN_KEEP_RUNS`（既定 30）回分だけ残して古いものは消します。repo が多くて一晩で終わらない時は、CI で検査してください。
+- `GET /healthz`（sign-in 不要・プロジェクトのデータなし）は JSON で答えます：`200 {"ok":true,"schedulerTickAgeSeconds":n}`、
+  または `503` と `"reason":"scheduler_stalled"`（timer が 120 秒 tick していない）か `"state_write_failing"`
+  （schedule の状態の file を書けない）。compose の healthcheck は `503` で `unhealthy` になります。管理画面を再起動する
+  仕組みはありません。運用する人か外の監視が対応します。
 - port は `127.0.0.1` にだけ公開し、`Host` が `localhost` か `127.0.0.1` の要求にだけ答えます。この版には TLS も
   外からの接続もありません。
 - 管理画面のデータは volume `secscan-state` の `/state/admin/` に置き、他の service が入らない専用の network
   `admin-net` で動きます。この 2 つは CI が `docker/compose.yaml` で確かめます。
 - `p-` で始まる profile の名前は管理画面で作った project のために取ってあります。CLI の設定が使っていると、
   管理画面が log で注意します。
+
+#### ほかの場所で検査した結果を見る（「ほかの場所で検査したもの」・見るだけ）
+
+CI がすでに `store.kind: git` で検査しているなら、管理画面の自分の project の隣にその結果を出せます
+（[仕様](docs/specs/admin-schedule-and-external-store.md)）。`store-sync` が 30 分ごとに `secscan store pull` で
+git store を写し、管理画面はその写しを読み取り専用で見ます。git の token は `store-sync` にだけ渡します。
+
+```bash
+export SECPATROL_REPORTS_REPO=acme/scan-results   # github.com の owner/name
+export SECPATROL_REPORTS_TOKEN=...                     # 読み取り専用の token（非公開の repository 用）
+docker compose -f docker/compose.yaml -f docker/compose.external-store.yaml up -d admin store-sync
+```
+
+symlink や submodule を含む branch は受け取りません。取れなかった branch は前の写しを残すので、結果は消えずに
+「しばらく検査されていません」（2 日）になります。理由は `docker compose logs store-sync` に出ます。
+
+#### 別のパソコンから管理画面を開く（見るだけ・TLS のみ）
+
+任意の設定で、検査を動かさない管理画面（`SECPATROL_ADMIN_MODE=view`）にだけ使えます（ADR-0009 Amendment F）。
+view mode では検査も定期実行も始めず、wizard・「今すぐ実行」・スケジュールの route は `409 view_only` を返します。
+
+```bash
+export SECPATROL_ADMIN_ALLOWED_HOSTS=secpatrol.example.com   # あなたが決める: 人が打つ名前
+export SECPATROL_PROXY_SITE=secpatrol.example.com
+docker compose -f docker/compose.yaml -f docker/compose.proxy.yaml up -d admin proxy
+```
+
+- `SECPATROL_ADMIN_ALLOWED_HOSTS` は host 名（port や `*` なし）で、`SECPATROL_ADMIN_SECURE_COOKIE=1` と
+  `SECPATROL_ADMIN_MODE=view` が揃わないと管理画面は起動を断ります（override は cookie を 1、mode を `view` に既定）。
+  `SECPATROL_ADMIN_TRUSTED_PROXY` は override が proxy の固定の address に設定し、その address からの要求だけが
+  `X-Forwarded-For` を使えます（sign-in の回数制限の key になります）。
+- `proxy`（Caddy・host の port は既定 8443）だけが `admin-net` に入ります。証明書は Caddy の内部 CA か、
+  `docker/proxy/certs/` に置いたあなたの file（`SECPATROL_PROXY_TLS="/certs/fullchain.pem /certs/key.pem"`）です。
+- 管理画面そのものが止まっている時は画面では知らせられません。外から `GET /healthz` を見てください。
 
 ### 設定と秘密情報
 

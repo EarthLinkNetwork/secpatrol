@@ -1,0 +1,21 @@
+# TLS in front of the view-only admin (docker/compose.proxy.yaml). Caddy listens on 8443 inside the container.
+# Host is passed on as it came in (the admin checks it against SECPATROL_ADMIN_ALLOWED_HOSTS); Caddy sets
+# X-Forwarded-For to the address it saw, which the admin believes only from the proxy's own fixed address.
+{
+	admin off
+	https_port 8443
+	auto_https disable_redirects
+	# Browsers send no SNI for an IP address: without this, a site named by its IP fails the TLS handshake.
+	default_sni {$SECPATROL_PROXY_SITE:localhost}
+}
+
+{$SECPATROL_PROXY_SITE:localhost}:8443 {
+	tls {$SECPATROL_PROXY_TLS:internal}
+	reverse_proxy admin:8787
+}
+
+# Any other Host: refuse here (421) instead of Caddy's empty 200, so a monitor that uses the wrong name sees a failure.
+https://:8443 {
+	tls internal
+	respond "misdirected request" 421
+}

@@ -239,7 +239,7 @@ describe('§10.5 redraw() puts focus back after draw() rebuilt the screen', () =
 });
 
 describe('§10.5 every screen draws through redraw() and has stable ids', () => {
-  const screens = ['screenLogin', 'screenSetup', 'screenWizard', 'screenProject'];
+  const screens = ['screenLogin', 'screenSetup', 'screenWizard', 'screenProject', 'screenExternal'];
   for (const name of screens) {
     it(`${name}: draw is redraw(drawNow)`, () => {
       const src = fnSource(APP_JS, name);
@@ -251,8 +251,8 @@ describe('§10.5 every screen draws through redraw() and has stable ids', () => 
     const uses = [...APP_JS.matchAll(/drawNow/g)].length;
     const defs = [...APP_JS.matchAll(/function drawNow\(\)/g)].length;
     const through = [...APP_JS.matchAll(/redraw\(drawNow\)/g)].length;
-    expect(defs).toBe(4);
-    expect(through).toBe(4);
+    expect(defs).toBe(5);
+    expect(through).toBe(5);
     expect(uses).toBe(defs + through);
   });
 

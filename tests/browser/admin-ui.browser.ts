@@ -167,6 +167,8 @@ async function wizardToReview(page: Page, id: string, folder: string): Promise<v
   await page.locator('#wiz-next').click();
   await page.locator('#wiz-scope-codeBugs').waitFor();
   await page.locator('#wiz-next').click();
+  await page.locator('#wiz-sched-kind-manual').waitFor();
+  await page.locator('#wiz-next').click();
   await page.locator('#wiz-create').waitFor();
 }
 
@@ -538,6 +540,8 @@ describe('admin UI harness (§10.11)', () => {
       expect(await leaks.isChecked()).toBe(false);
       await page.getByText(tx(loc, 'admin.wiz.leaksNoGit')).waitFor();
       await page.locator('#wiz-next').click();
+      await page.locator('#wiz-sched-kind-manual').waitFor();
+      await page.locator('#wiz-next').click();
       await page.locator('#wiz-create').waitFor();
       expect(await page.locator('main').textContent()).not.toContain(tx(loc, 'easy.plan.leaks'));
       // The welcome toast of the sign-in goes first, so only the toasts of the create are counted.
@@ -612,8 +616,13 @@ describe('admin UI harness (§10.11)', () => {
       expect(await activeId(page)).toBe('excl-add');
       // Back from the review step to step 1: Back keeps focus while it exists, then Next takes it.
       await page.locator('#wiz-next').click();
+      await page.locator('#wiz-sched-kind-manual').waitFor();
+      await page.locator('#wiz-next').click();
       await page.locator('#wiz-create').waitFor();
       await page.locator('#wiz-back').focus();
+      await page.keyboard.press('Enter');
+      await page.locator('#wiz-sched-kind-manual').waitFor();
+      expect(await activeId(page)).toBe('wiz-back');
       await page.keyboard.press('Enter');
       await cb.waitFor();
       expect(await activeId(page)).toBe('wiz-back');

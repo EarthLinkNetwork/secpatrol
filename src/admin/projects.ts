@@ -9,6 +9,7 @@ import { MAX_EXCLUDE_PATHS, excludeGlobProblem, excludeReasonProblem, getProfile
 import { ALL_SCANNERS, renderProfile, type ProjectFacts, type ScannerChoice } from '../init/wizard.js';
 import { LANGUAGE_IDS, type LanguageId } from './detect.js';
 import { DIR_MODE, adminStateDir, writeFileAtomic } from './store.js';
+import { sameSchedule, scheduleOf, type ScheduleInput, type ScheduleSettings } from './schedule.js';
 
 export const PROJECT_ID_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
 export const RESERVED_PROJECT_IDS: ReadonlySet<string> = new Set(['admin']);
@@ -52,6 +53,8 @@ export interface ProjectRecord {
   excludePaths?: ExcludePath[];
   /** The facts used at create (§10.7). Absent in records made before it: their left-out scanners read not_checked. */
   facts?: SavedFacts;
+  /** The schedule (docs/specs/admin-schedule-and-external-store.md §3.1). Absent in records made before it: read as manual only. */
+  schedule?: ScheduleSettings;
   createdAt: string;
 }
 
@@ -130,6 +133,10 @@ export interface ProjectInput {
   excludePaths: ExcludePath[];
 }
 
+export type SetScheduleResult =
+  | { ok: true; project: ProjectRecord; change: 'none' | 'changed' | 'paused' | 'resumed' }
+  | { ok: false; error: 'not_found' };
+
 export type SetExcludeResult = { ok: true; project: ProjectRecord } | { ok: false; error: 'not_found' | 'busy' | 'config_invalid' };
 
 /** The exclude_paths rows of an untrusted body (create and change share this). null = a bad row or too many. */
@@ -200,7 +207,7 @@ export class ProjectStore {
     return existsSync(projectFiles(this.stateDir, id).json) || existsSync(join(this.stateDir, profileName(id)));
   }
 
-  create(input: ProjectInput, source: ProjectSource, facts: ProjectFacts): Promise<CreateResult> {
+  create(input: ProjectInput, source: ProjectSource, facts: ProjectFacts, schedule?: ScheduleInput): Promise<CreateResult> {
     const run = async (): Promise<CreateResult> => {
       if (this.isTaken(input.id)) return { ok: false, error: 'exists' };
       const rec: ProjectRecord = {
@@ -214,6 +221,8 @@ export class ProjectStore {
         facts: { gitRepo: facts.gitRepo, npmLockfile: facts.npmLockfile },
         createdAt: new Date(this.now()).toISOString(),
       };
+      // S-5: only due times after the creation start. Without a schedule in the request: manual only.
+      if (schedule) rec.schedule = { ...schedule, since: rec.createdAt };
       if (rec.scanners.length === 0) return { ok: false, error: 'config_invalid' };
       const cfg = buildProjectConfig(rec);
       if (!cfg.ok) return { ok: false, error: 'config_invalid' };
@@ -252,6 +261,32 @@ export class ProjectStore {
       writeFileAtomic(files.json, JSON.stringify(rec, null, 2) + '\n');
       writeFileAtomic(files.yaml, cfg.yaml);
       return { ok: true, project: rec };
+    };
+    const next = this.tail.then(run, run);
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+
+  /**
+   * §3.1: change the schedule settings of a project through the same write queue as every other change to its
+   * record. `since` moves to now only when something changed (S-5), so a repeated identical PUT starts nothing
+   * and skips nothing. Returns what changed, for the audit log.
+   */
+  setSchedule(id: string, input: ScheduleInput): Promise<SetScheduleResult> {
+    const run = async (): Promise<SetScheduleResult> => {
+      const cur = this.get(id);
+      if (!cur) return { ok: false, error: 'not_found' };
+      const old = scheduleOf(cur);
+      if (cur.schedule && sameSchedule(old, input)) return { ok: true, project: cur, change: 'none' };
+      const next: ScheduleSettings = { ...input, since: new Date(this.now()).toISOString() };
+      const rec: ProjectRecord = { ...cur, schedule: next };
+      writeFileAtomic(projectFiles(this.stateDir, id).json, JSON.stringify(rec, null, 2) + '\n');
+      const change = cur.schedule && old.enabled && !next.enabled && sameSchedule({ ...old, enabled: false }, input)
+        ? 'paused'
+        : cur.schedule && !old.enabled && next.enabled && sameSchedule({ ...old, enabled: true }, input)
+          ? 'resumed'
+          : 'changed';
+      return { ok: true, project: rec, change };
     };
     const next = this.tail.then(run, run);
     this.tail = next.catch(() => undefined);

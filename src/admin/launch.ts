@@ -31,12 +31,20 @@ export const RUN_REASONS: readonly RunReason[] = [
 
 export type RunStatus = { runId: string; state: RunState; reason: RunReason; startedAt: string; endedAt: string | null } | { state: 'idle' };
 export type StartResult = { runId: string } | { skipped: 'already_running' | 'stopping' };
+/** Why a run started (docs/specs/admin-schedule-and-external-store.md §3.3). A record without it reads as 'manual'. */
+export type RunTrigger = 'manual' | 'schedule' | 'catch_up';
+export interface StartOptions {
+  actor?: string;
+  trigger?: RunTrigger;
+}
 
 export interface ScanLauncher {
-  start(projectId: string, actor?: string): Promise<StartResult>;
+  start(projectId: string, opts?: StartOptions): Promise<StartResult>;
   status(projectId: string): Promise<RunStatus>;
   /** Stops every running scan (whole process groups) and waits until their records are written. */
   stopAll?(): Promise<void>;
+  /** Resolves when the project's current run (if any) has finished; the scheduler uses it to free a slot at once. */
+  settled?(projectId: string): Promise<void>;
 }
 
 /** runs/<id>/<runId>.json (fixed codes only, G-10). */
@@ -46,6 +54,82 @@ export interface RunRecord {
   reason: RunReason;
   startedAt: string;
   endedAt: string | null;
+  /** Absent in records made before schedules: read as 'manual' (see runTrigger). */
+  trigger?: RunTrigger;
+}
+
+/** D-9: a record without `trigger` was started by hand. */
+export function runTrigger(rec: Pick<RunRecord, 'trigger'>): RunTrigger {
+  return rec.trigger ?? 'manual';
+}
+
+/** §2.4: run records (with their report folders) kept per project when SECPATROL_ADMIN_KEEP_RUNS is not set. */
+export const DEFAULT_KEEP_RUNS = 30;
+
+/** The newest run record in state `done` (a partial run is `done`), or null. */
+export function lastDoneRun(stateDir: string, id: string): RunRecord | null {
+  const dir = join(runsDir(stateDir), id);
+  let files: string[];
+  try {
+    files = readdirSync(dir).filter((f) => f.endsWith('.json') && RUN_ID_RE.test(f.slice(0, -5)));
+  } catch {
+    return null;
+  }
+  files.sort();
+  for (let i = files.length - 1; i >= 0; i--) {
+    const rec = readJson<RunRecord>(join(dir, files[i]!));
+    if (rec && rec.state === 'done') return rec;
+  }
+  return null;
+}
+
+/** S-1: a finished scan started by the scheduler at or after `dueMs` (any record kept, not only the newest), or null. */
+export function finishedScheduledRunSince(stateDir: string, id: string, dueMs: number): RunRecord | null {
+  const dir = join(runsDir(stateDir), id);
+  let files: string[];
+  try {
+    files = readdirSync(dir).filter((f) => f.endsWith('.json') && RUN_ID_RE.test(f.slice(0, -5)));
+  } catch {
+    return null;
+  }
+  for (const f of files) {
+    const rec = readJson<RunRecord>(join(dir, f));
+    if (rec && rec.state === 'done' && runTrigger(rec) !== 'manual' && Date.parse(rec.startedAt) >= dueMs) return rec;
+  }
+  return null;
+}
+
+/**
+ * §2.4: keeps the newest `keep` run records of a project and removes the older ones with their report folders.
+ * Never removed: the newest record (shown as the latest), the newest `done` record (the staleness rule reads it),
+ * and any record still `queued` or `running`. Returns the run ids removed.
+ */
+export function pruneRuns(stateDir: string, outRoot: string, id: string, keep: number): string[] {
+  const dir = join(runsDir(stateDir), id);
+  let files: string[];
+  try {
+    files = readdirSync(dir).filter((f) => f.endsWith('.json') && RUN_ID_RE.test(f.slice(0, -5)));
+  } catch {
+    return [];
+  }
+  files.sort();
+  const protect = new Set<string>();
+  const newest = files[files.length - 1];
+  if (newest) protect.add(newest.slice(0, -5));
+  const done = lastDoneRun(stateDir, id);
+  if (done) protect.add(done.runId);
+  const removed: string[] = [];
+  const excess = files.length - Math.max(1, keep);
+  for (let i = 0; i < excess; i++) {
+    const runId = files[i]!.slice(0, -5);
+    if (protect.has(runId)) continue;
+    const rec = readJson<RunRecord>(join(dir, files[i]!));
+    if (rec && (rec.state === 'queued' || rec.state === 'running')) continue;
+    rmSync(join(dir, files[i]!), { force: true });
+    rmSync(runOutDir(outRoot, id, runId), { recursive: true, force: true });
+    removed.push(runId);
+  }
+  return removed;
 }
 
 export const RUN_DEADLINE_MS = 60 * 60 * 1000;
@@ -167,6 +251,8 @@ export interface ChildProcessLauncherOptions {
   deadlineMs?: number;
   now?: () => number;
   spawnFn?: LauncherSpawn;
+  /** Run records kept per project (§2.4; default DEFAULT_KEEP_RUNS). */
+  keepRuns?: number;
 }
 
 /** dist/cli.js beside dist/admin/launch.js (in the image: /app/dist/cli.js). */
@@ -195,6 +281,7 @@ export class ChildProcessLauncher implements ScanLauncher {
       deadlineMs: opts.deadlineMs ?? RUN_DEADLINE_MS,
       now: opts.now ?? (() => Date.now()),
       spawnFn: opts.spawnFn ?? ((cmd, args, so) => spawn(cmd, args, so)),
+      keepRuns: opts.keepRuns ?? DEFAULT_KEEP_RUNS,
     };
   }
 
@@ -210,7 +297,9 @@ export class ChildProcessLauncher implements ScanLauncher {
     await this.running.get(projectId);
   }
 
-  async start(projectId: string, actor = 'admin'): Promise<StartResult> {
+  async start(projectId: string, opts: StartOptions = {}): Promise<StartResult> {
+    const actor = opts.actor ?? 'admin';
+    const trigger = opts.trigger ?? 'manual';
     if (this.stopping) return { skipped: 'stopping' };
     const project = this.o.getProject(projectId);
     if (!project) throw new Error('unknown project');
@@ -230,10 +319,10 @@ export class ChildProcessLauncher implements ScanLauncher {
     } finally {
       closeSync(fd);
     }
-    const rec: RunRecord = { runId, state: 'queued', reason: 'ok', startedAt: new Date(this.o.now()).toISOString(), endedAt: null };
+    const rec: RunRecord = { runId, state: 'queued', reason: 'ok', startedAt: new Date(this.o.now()).toISOString(), endedAt: null, trigger };
     try {
       this.writeRecord(projectId, rec);
-      appendAudit(stateDir, actor, 'run.started', `${projectId}/${runId}`, this.o.now());
+      appendAudit(stateDir, actor, 'run.started', `${projectId} (${trigger})`, this.o.now());
     } catch (e) {
       rmSync(lockFile(stateDir, projectId), { force: true });
       throw e;
@@ -312,6 +401,12 @@ export class ChildProcessLauncher implements ScanLauncher {
       } finally {
         rmSync(lockFile(stateDir, p.id), { force: true });
         scratch?.cleanup();
+        // §2.4: after each finished run, only the newest records of the project stay.
+        try {
+          pruneRuns(stateDir, this.o.outRoot, p.id, this.o.keepRuns);
+        } catch {
+          /* a failed clean-up never changes the run's result */
+        }
       }
     }
   }

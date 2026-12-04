@@ -1220,3 +1220,13 @@ the scanned code without executing it.
   credential bundle, a deadline, startup cleanup and a per-job volume; only `runner` mounts the engine socket.
 - Option A must be in place before any of these ships, whichever comes first: G1d (any stored credential), G1c
   (users other than the single admin), a remote-access or TLS profile, or a job kind other than code scanning.
+
+## Amendment F (2026-12-04): a remote-access profile for an admin that runs no scanner
+
+- Decision (maintainer ruling, 2026-12-04): E.5's condition "a remote-access or TLS profile" applies to an admin that
+  runs scanners. An admin started with `SECPATROL_ADMIN_MODE=view` creates no `ScanLauncher` and no scheduler, so the
+  accepted risk of E.3 (a scanner taken over inside the admin container) cannot occur in it. Such an admin may be
+  reached through the TLS profile of [the schedule and external-store spec](../specs/admin-schedule-and-external-store.md)
+  §5 before option A exists. An admin in the default `full` mode stays bound by E.5 unchanged.
+- The start-up check that refuses `SECPATROL_ADMIN_ALLOWED_HOSTS` outside `view` mode is the single place that
+  option A later relaxes.

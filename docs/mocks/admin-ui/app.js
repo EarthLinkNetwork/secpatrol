@@ -12,7 +12,8 @@ const NOW = Date.UTC(2026, 10, 12, 1, 0);
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
-const STALE_DAYS = 2;
+/** docs/specs/admin-schedule-and-external-store.md §3.5: the allowed age of the newest finished scan, in days. */
+const STALE_DAYS = { daily: 2, weekly: 8, external: 2 };
 const MOCK_VERSION = '0.9.0-mock';
 
 /** The 41 locales of ADR-0009 §5.3 (endonyms are data, not translated). Every one has a complete catalog in the mock
@@ -243,11 +244,30 @@ function makeData() {
   ];
   projects.forEach((p) => { p.tools.ai = []; });
 
+  // §3.1: one schedule per project (manual / daily / weekly in one zone). `since` = last create / change / resume.
   const schedules = [
-    { id: 's1', project: 'acme-shop', type: 'full', cron: '0 3 * * *', tz: 'Asia/Tokyo', enabled: true },
-    { id: 's2', project: 'acme-shop', type: 'dast', cron: '30 4 * * 1', tz: 'Asia/Tokyo', enabled: true },
-    { id: 's3', project: 'acme-blog', type: 'full', cron: '0 2 * * *', tz: 'UTC', enabled: true },
-    { id: 's4', project: 'acme-internal', type: 'cloud', cron: '0 */6 * * *', tz: 'Europe/Dublin', enabled: false },
+    { id: 's1', project: 'acme-shop', kind: 'daily', time: '03:00', weekday: null, tz: 'Asia/Tokyo', enabled: true, since: NOW - 30 * DAY,
+      lastSkip: { at: NOW - (1 * DAY + 6 * HOUR), reason: 'already_running' } },
+    { id: 's3', project: 'acme-blog', kind: 'weekly', time: '02:00', weekday: 1, tz: 'UTC', enabled: true, since: NOW - 30 * DAY, lastSkip: null },
+    { id: 's4', project: 'acme-internal', kind: 'daily', time: '06:00', weekday: null, tz: 'Europe/Dublin', enabled: false, since: NOW - 1 * DAY, lastSkip: null },
+  ];
+  // Part A: profiles of scans that ran elsewhere (CI), read from a git store. Read only; their own staleness rule.
+  const external = [
+    { profile: 'shop-web', lastAt: NOW - 3 * HOUR, partial: false, counts: { critical: 0, high: 2, medium: 5, low: 3, info: 1 },
+      findings: [
+        { sev: 'high', mark: 'new', tool: 'semgrep', rule: 'javascript.express.security.audit.xss.direct-response-write', loc: 'src/routes/profile.ts:88' },
+        { sev: 'high', mark: 'existing', tool: 'trivy_fs', rule: 'EXAMPLE-2026-0101', loc: 'package-lock.json' },
+        { sev: 'medium', mark: 'existing', tool: 'zizmor', rule: 'unpinned-uses', loc: '.github/workflows/build.yml:14' },
+      ] },
+    { profile: 'billing-api', lastAt: NOW - 4 * DAY, partial: false, counts: { critical: 1, high: 1, medium: 0, low: 0, info: 0 },
+      findings: [
+        { sev: 'critical', mark: 'existing', tool: 'gitleaks', rule: 'generic-api-key', loc: 'config/settings.example.py:12' },
+        { sev: 'high', mark: 'existing', tool: 'semgrep', rule: 'python.lang.security.deserialization.avoid-pickle', loc: 'app/jobs/import.py:40' },
+      ] },
+    { profile: 'legacy-batch', lastAt: NOW - 1 * DAY, partial: true, counts: { critical: 0, high: 0, medium: 4, low: 2, info: 0 },
+      findings: [
+        { sev: 'medium', mark: 'new', tool: 'checkov', rule: 'CKV_AWS_18', loc: 'infra/s3.tf:3' },
+      ] },
   ];
 
   const cell = (state, reason) => ({ state, reason: reason || null });
@@ -343,7 +363,7 @@ function makeData() {
     const rec = (trend[r.project] || [])[Math.floor((NOW - r.startedAt) / DAY)];
     if (rec) r.rec = { flow: rec.flow, holes: rec.holes, start: rec.flow ? rec.holes - FLOW_IN.reduce((a, k) => a + rec.flow[k], 0) + FLOW_OUT.reduce((a, k) => a + rec.flow[k], 0) : null };
   });
-  return { users, credentials, projects, schedules, runs, findings, integrations, audit, reportSchedules, trend, nextRun: 1061, nextTask: 143 };
+  return { users, credentials, projects, schedules, external, runs, findings, integrations, audit, reportSchedules, trend, nextRun: 1061, nextTask: 143 };
 }
 
 /**
@@ -781,6 +801,33 @@ function isUnresolved(f) { return f.status === 'open' || f.status === 'in_progre
 function isHole(f) { return isUnresolved(f) || (f.status === 'resolved' && f.scan !== 'fixed'); }
 function openFindings() { return S.data.findings.filter(isHole); }
 function latestRun(pid) { return S.data.runs.find((r) => r.project === pid && r.status !== 'running' && r.status !== 'queued' && r.status !== 'skipped'); }
+/** §3.5: the newest FINISHED scan (a partial run counts, a failed or skipped one does not) and the time it ended. */
+function lastFinished(pid) { return S.data.runs.find((r) => r.project === pid && (r.status === 'succeeded' || r.status === 'partial')); }
+function lastFinishedAt(pid) { const r = lastFinished(pid); return r ? r.startedAt + (r.durationS || 0) * 1000 : null; }
+function schedOf(pid) { return S.data.schedules.find((x) => x.project === pid) || null; }
+/** The weekday name in the UI language (0 = Sunday; 2026-01-04 is a Sunday). */
+function weekdayName(d) { try { return new Intl.DateTimeFormat(S.locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 0, 4 + d))); } catch (e) { return String(d); } }
+function schedSummary(sc) {
+  if (!sc || sc.kind === 'manual') return t('sched.manualOnly');
+  return sc.kind === 'weekly' ? t('sched.sumWeekly', { day: weekdayName(sc.weekday), time: sc.time, tz: sc.tz }) : t('sched.sumDaily', { time: sc.time, tz: sc.tz });
+}
+/** The 5-field form of a schedule, for the mock's `nextRuns` (the product computes due times with Intl, spec §3.2). */
+function schedCron(sc) { const [hh, mm] = sc.time.split(':').map(Number); return mm + ' ' + hh + ' * * ' + (sc.kind === 'weekly' ? sc.weekday : '*'); }
+function schedNext(sc) { return sc.kind === 'manual' || !sc.enabled ? null : (nextRuns(schedCron(sc), sc.tz, 1) || [])[0] || null; }
+/**
+ * §3.5, one rule for the Overview, the project page and external projects: from FINISHED scans only.
+ * Returns null (not listed) or { never, at }. Manual only and paused schedules are never listed; a project with no
+ * finished scan is "never scanned" once now - since exceeds its allowed age.
+ */
+function staleOf(p) {
+  const sc = schedOf(p.id);
+  if (!sc || sc.kind === 'manual' || !sc.enabled) return null;
+  const allowed = (sc.kind === 'weekly' ? STALE_DAYS.weekly : STALE_DAYS.daily) * DAY;
+  const at = lastFinishedAt(p.id);
+  if (at === null) return NOW - sc.since > allowed ? { never: true, at: null } : null;
+  return NOW - at > allowed ? { never: false, at } : null;
+}
+function staleExternal(x) { return NOW - x.lastAt > STALE_DAYS.external * DAY ? { never: false, at: x.lastAt } : null; }
 /** Who uses a credential, derived from saved projects and integrations (never a stored list that can go stale). */
 function credUsers(id) {
   const projects = S.data.projects.filter((p) => p.gitCred === id || p.clouds.some((c) => c.cred === id) || p.envs.some((e) => e.authCred === id)).map((p) => p.id);
@@ -813,20 +860,24 @@ function screenOverview() {
   const cols = [{ head: t('overview.check'), cell: (id) => h('span', null, ADAPTER[id].name, ' ', h('span', { class: 'muted small', text: catName(ADAPTER[id].cat) })) }]
     .concat(S.data.projects.map((p) => ({ head: p.id, cell: (id) => { const r = latestRun(p.id); const c = r && r.cells[id]; return cellBadge(c ? c.state : 'no_record'); } })))
     .concat([{ head: t('overview.verdict'), cell: (id) => {
-      const st = S.data.projects.map((p) => { const r = latestRun(p.id); const c = r && r.cells[id]; return { c, stale: !r || NOW - r.startedAt > STALE_DAYS * DAY }; });
+      const st = S.data.projects.map((p) => { const r = latestRun(p.id); const c = r && r.cells[id]; return { c, stale: !r || staleOf(p) !== null }; });
       const enabled = st.filter((x) => x.c && x.c.state !== 'disabled');
       if (!enabled.length) return badge(t('overview.vUnknown'), 'muted');
       const ok = enabled.every((x) => x.c.state === 'ran' && !x.stale);
       return ok ? badge(t('overview.vOk'), 'ok') : badge(t('overview.vGaps'), 'warn');
     } }]);
 
-  const stale = S.data.projects.filter((p) => { const r = latestRun(p.id); return !r || NOW - r.startedAt > STALE_DAYS * DAY; });
+  const stale = S.data.projects.filter((p) => staleOf(p) !== null);
+  const staleExt = S.data.external.filter((x) => staleExternal(x) !== null);
   const recent = S.data.runs.slice(0, 5);
   return h('div', null,
     pageHead(t('overview.title'), t('overview.sub')),
     tiles,
     trendCard(S.trend, {}),
-    card(t('overview.stale'), stale.length ? h('ul', { class: 'list' }, stale.map((p) => { const r = latestRun(p.id); return h('li', null, h('a', { href: '#/projects/' + p.id, text: p.id }), ' ', h('span', { class: 'muted', text: t('overview.lastRun', { when: r ? fmtRel(r.startedAt) : t('common.never') }) }), ' ', btn(t('sched.runNow'), () => runNow(p.id, 'full'), { perm: 'schedules', kind: 'small' })); })) : empty('overview.noStale'), h('span', { class: 'muted small', text: t('overview.staleRule', { d: STALE_DAYS }) })),
+    // §3.5: UI projects with Run now; projects scanned elsewhere are listed too, without it.
+    card(t('overview.notRecent'), stale.length || staleExt.length ? h('ul', { class: 'list' },
+      stale.map((p) => { const st = staleOf(p); return h('li', null, h('a', { href: '#/projects/' + p.id, text: p.id }), ' ', h('span', { class: 'muted', text: st.never ? t('overview.neverScanned') : t('overview.lastScan', { when: fmtRel(st.at) }) }), ' ', btn(t('sched.runNow'), () => runNow(p.id, 'full'), { perm: 'schedules', kind: 'small' })); }),
+      staleExt.map((x) => h('li', null, h('a', { href: '#/external/' + x.profile, text: x.profile }), ' ', badge(t('ext.badge'), 'muted'), ' ', h('span', { class: 'muted', text: t('overview.lastScan', { when: fmtRel(x.lastAt) }) })))) : empty('overview.noneStale'), h('span', { class: 'muted small', text: t('overview.notRecentRule') })),
     card(t('overview.coverage'), h('div', null, h('p', { class: 'help', text: t('overview.coverageHelp') }), table(cols, DOCUMENTED))),
     card(t('overview.recentRuns'), runsTable(recent), h('a', { href: '#/runs', text: t('common.viewAll') })));
 }
@@ -1077,6 +1128,7 @@ function screenProjects() {
     S.wiz ? h('div', { class: 'alert info' }, t('wiz.draftExists', { id: S.wiz.id || t('wiz.untitled'), step: S.wiz.step + 1, n: WIZ_STEPS.length, when: fmtRel(S.wiz.saved) }), ' ',
       h('span', { class: 'row' }, btn(t('wiz.resume'), () => { location.hash = '#/projects/new-advanced'; }, { kind: 'small primary', perm: 'projects' }), btn(t('wiz.discardDraft'), () => confirmModal(t('wiz.discardDraft'), t('wiz.discardConfirm'), t('common.discard'), () => { S.wiz = null; render(); }, true), { kind: 'small danger', perm: 'projects' }))) : null,
     card(t('projects.all'), table(cols, rows, { onRow: (p) => { location.hash = '#/projects/' + p.id; }, emptyKey: 'projects.empty' })),
+    externalCard(),
     h('div', { class: 'grid2' },
       card(t('easy.cardTitle'), h('div', null,
         h('p', { class: 'help', text: t('easy.cardHelp') }),
@@ -1100,7 +1152,7 @@ function screenProjects() {
 function newWizard(tplId) {
   const w = { step: 0, maxStep: 0, saved: NOW, id: '', description: '', srcType: 'repo', repo: '', localPath: '', gitCred: null, reportLang: S.locale,
     template: '', detected: false, hints: [], components: [], clouds: [], envs: [], dastNotWanted: false,
-    sched: { manual: false, cron: '0 3 * * *', tz: S.tz }, runner: { kind: 'github', labels: 'self-hosted, linux, x64' }, runNow: true, excludePaths: [], err: null };
+    sched: { manual: false, kind: 'daily', time: '03:00', weekday: 1, tz: S.tz }, runner: { kind: 'github', labels: 'self-hosted, linux, x64' }, runNow: true, excludePaths: [], err: null };
   if (tplId) { applyTemplate(w, tplId); w.step = 1; w.maxStep = 1; }
   return w;
 }
@@ -1144,7 +1196,7 @@ function wizError(w, step) {
     if (new Set(w.components.map((c) => c.name.trim())).size !== w.components.length) return t('wiz.errCompDup');
     if (exclError(w.excludePaths)) return t('excl.err');
   }
-  if (step === 4 && !w.sched.manual && !parseCron(w.sched.cron)) return t('sched.errCron');
+  if (step === 4 && !w.sched.manual && !/^([01]\d|2[0-3]):[0-5]\d$/.test(w.sched.time)) return t('sched.errTime');
   if (step === 4) { const re = runnerError(w.runner); if (re) return re; }
   return null;
 }
@@ -1287,17 +1339,20 @@ function wizEnvs(w) {
 }
 function wizSchedule(w) {
   const TZS = ['UTC', 'Asia/Tokyo', 'Europe/Dublin', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles', 'Asia/Kolkata', 'Australia/Sydney'];
-  const nr = w.sched.manual ? [] : nextRuns(w.sched.cron, w.sched.tz, 3);
+  const choose = (manual, kind) => { w.sched.manual = manual; if (kind) w.sched.kind = kind; render(); };
+  // §1.1 item 1: manual / every day / every week, one schedule per project (no free cron expression).
+  const nx = w.sched.manual ? null : schedNext({ kind: w.sched.kind, time: w.sched.time, weekday: w.sched.weekday, tz: w.sched.tz, enabled: true });
   return h('div', null,
     h('fieldset', { class: 'checks kind' }, h('legend', { text: t('wiz.when') }),
-      h('label', { class: 'check' }, h('input', { type: 'radio', name: 'sched', checked: !w.sched.manual, onchange: () => { w.sched.manual = false; render(); } }), h('span', { text: t('wiz.onSchedule') })),
-      h('label', { class: 'check' }, h('input', { type: 'radio', name: 'sched', checked: w.sched.manual, onchange: () => { w.sched.manual = true; render(); } }), h('span', { text: t('sched.manualOnly') }))),
+      h('label', { class: 'check' }, h('input', { type: 'radio', name: 'sched', checked: !w.sched.manual && w.sched.kind === 'daily', onchange: () => choose(false, 'daily') }), h('span', { text: t('sched.kindDaily') })),
+      h('label', { class: 'check' }, h('input', { type: 'radio', name: 'sched', checked: !w.sched.manual && w.sched.kind === 'weekly', onchange: () => choose(false, 'weekly') }), h('span', { text: t('sched.kindWeekly') })),
+      h('label', { class: 'check' }, h('input', { type: 'radio', name: 'sched', checked: w.sched.manual, onchange: () => choose(true) }), h('span', { text: t('sched.manualOnly') }))),
     w.sched.manual ? h('p', { class: 'help', text: t('sched.manualOnlyHelp') }) : h('div', null,
       h('div', { class: 'form-grid' },
-        field(t('sched.cron'), input({ value: w.sched.cron, spellcheck: 'false', oninput: (e) => { w.sched.cron = e.target.value; }, onchange: render }), t('sched.cronHelp')),
+        w.sched.kind === 'weekly' ? field(t('sched.weekday'), select([0, 1, 2, 3, 4, 5, 6].map((d) => [String(d), weekdayName(d)]), String(w.sched.weekday), (v) => { w.sched.weekday = Number(v); render(); })) : null,
+        field(t('sched.time'), input({ type: 'time', value: w.sched.time, oninput: (e) => { w.sched.time = e.target.value; }, onchange: render })),
         field(t('sched.tz'), select(TZS.map((z) => [z, z]), w.sched.tz, (v) => { w.sched.tz = v; render(); }))),
-      h('div', { class: 'row' }, [['0 3 * * *', 'sched.pDaily'], ['0 3 * * 1', 'sched.pWeekly'], ['0 */6 * * *', 'sched.p6h']].map(([c, key]) => btn(t(key), () => { w.sched.cron = c; render(); }, { kind: 'small' }))),
-      nr === null ? h('p', { class: 'error', text: t('sched.errCron') }) : h('div', null, h('p', { class: 'help', text: t('sched.nextPreview') }), h('ul', { class: 'mini' }, nr.map((x) => h('li', { text: fmtDate(x) }))))),
+      nx === null ? null : h('p', { class: 'help', text: t('sched.nextOnePreview') + ' ' + fmtDate(nx) })),
     runnerChoice(w));
 }
 /** Labels typed as "a, b, c" -> ['a', 'b', 'c'] (empty parts and repeats dropped). */
@@ -1344,7 +1399,7 @@ function wizReview(w) {
       [t('excl.title'), p.excludePaths.length ? h('span', null, p.excludePaths.map((x) => h('span', { class: 'chip', text: x.glob }))) : '—'],
       [t('projects.clouds'), p.clouds.length ? p.clouds.map((c) => h('span', { class: 'chip prov-' + c.provider }, c.id)) : t('common.none')],
       [t('projects.envs'), p.envs.length ? p.envs.map(envChip) : (p.dastNotWanted ? t('env.notWantedShort') : t('wiz.envNone'))],
-      [t('nav.schedules'), w.sched.manual ? t('sched.manualOnly') : h('span', null, code(w.sched.cron), ' ', w.sched.tz)],
+      [t('nav.schedules'), schedSummary(w.sched.manual ? { kind: 'manual' } : w.sched)],
       [t('wiz.runner'), w.runner.kind === 'self' ? h('span', null, t('wiz.runnerSelf'), ' ', code(runnerLabels(w.runner).join(', '))) : t('wiz.runnerGithub')],
     ]),
     unbound.length ? h('div', { class: 'alert warn' }, t('topo.unboundAlert', { list: unbound.map(provName).join(', ') })) : null,
@@ -1357,7 +1412,7 @@ function wizCreate(w) {
   for (let i = 0; i < WIZ_STEPS.length - 1; i++) { const e = wizError(w, i); if (e) { w.err = e; w.step = i; render(); return; } }
   const p = wizToProject(w);
   S.data.projects.push(p);
-  if (!w.sched.manual) S.data.schedules.push({ id: 's' + (S.data.schedules.length + 10), project: p.id, type: 'full', cron: w.sched.cron, tz: w.sched.tz, enabled: true });
+  if (!w.sched.manual) S.data.schedules.push({ id: 's' + (S.data.schedules.length + 10), project: p.id, kind: w.sched.kind, time: w.sched.time, weekday: w.sched.kind === 'weekly' ? w.sched.weekday : null, tz: w.sched.tz, enabled: true, since: NOW, lastSkip: null });
   addAudit('projects', 'audit.projectCreated', p.id);
   const runFirst = w.runNow;
   S.wiz = null;
@@ -1710,7 +1765,7 @@ function easyCreate(e) {
   if (exclError(e.excludePaths)) { e.err = t('excl.err'); render(); return; }
   const p = easyToProject(e);
   S.data.projects.push(p);
-  if (e.when !== 'manual') S.data.schedules.push({ id: 's' + (S.data.schedules.length + 10), project: p.id, type: 'full', cron: e.when === 'daily' ? '0 3 * * *' : '0 3 * * 1', tz: S.tz, enabled: true });
+  if (e.when !== 'manual') S.data.schedules.push({ id: 's' + (S.data.schedules.length + 10), project: p.id, kind: e.when, time: '03:00', weekday: e.when === 'weekly' ? 1 : null, tz: S.tz, enabled: true, since: NOW, lastSkip: null });
   addAudit('projects', 'audit.projectCreated', p.id);
   S.easy = null;
   S.projAdvanced = null;
@@ -1728,7 +1783,7 @@ function plainSummaryCard(p, ro) {
   if (p.repo) items.push([t('easy.sum.code'), p.repo.replace(/^https:\/\//, '').replace(/\.git$/, ''), p.components.some((c) => c.pendingDetect) ? t('easy.sum.detectFirstRun') : p.components.map((c) => c.name + ' (' + (c.framework || c.langs.map(langName).join(', ') || '—') + ')').join(' · ')]);
   p.clouds.forEach((c) => items.push([t('easy.sum.cloud', { prov: provName(c.provider) }), c.scope, c.lastTest && !c.lastTest.ok ? t('easy.sum.cloudBroken') : t('easy.sum.cloudOk')]));
   const sch = S.data.schedules.filter((s) => s.project === p.id && s.enabled);
-  items.push([t('easy.sum.when'), p.manualOnly || !sch.length ? t('easy.when.manual') : (sch[0].cron === '0 3 * * 1' ? t('easy.when.weekly') : sch[0].cron === '0 3 * * *' ? t('easy.when.daily') : sch[0].cron), '']);
+  items.push([t('easy.sum.when'), p.manualOnly || !sch.length ? t('easy.when.manual') : (sch[0].kind === 'weekly' ? t('easy.when.weekly') : t('easy.when.daily')), '']);
   // A pasted repository is looked at by the first run, so its "no language yet" is not shown as something to fix.
   const pending = p.components.some((c) => c.pendingDetect);
   // No code given (cloud only) or code not looked at yet: parts and their coverage are not something to fix here.
@@ -1783,10 +1838,7 @@ function screenProject(id) {
   if (tab === 'topology') body.appendChild(topologyView(p));
   if (tab === 'tools') body.appendChild(projTools(p, ro));
   if (tab === 'coverage') body.appendChild(coverageMatrix(p));
-  if (tab === 'schedules') body.appendChild(card(t('project.tabSchedules'), h('div', null,
-    schedulesTable(S.data.schedules.filter((s) => s.project === p.id)),
-    toggle(t('sched.manualOnly'), !!p.manualOnly, (v) => { p.manualOnly = v; render(); }, ro ? { disabled: true } : {}),
-    h('p', { class: 'help', text: t('sched.manualOnlyHelp') })), btn(t('sched.add'), () => schedModal(null, p.id), { kind: 'primary', perm: 'schedules' })));
+  if (tab === 'schedules') body.appendChild(projSchedule(p, ro));
   if (tab === 'yaml') body.appendChild(projYaml(p));
   return h('div', null,
     h('p', { class: 'crumbs' }, h('a', { href: '#/projects', text: t('nav.projects') }), ' / ', p.id),
@@ -1845,7 +1897,7 @@ function setupItems(p) {
   const noEnvRow = coverageRows(p).some((r) => r.kind === 'noenv');
   items.push({ key: 'envs', st: noEnvRow ? 'missing' : 'done', detail: p.envs.length ? t('pstatus.d.envOk', { list: p.envs.map((e) => e.name).join(', ') }) : (p.dastNotWanted ? t('pstatus.d.envNotWanted') : t('pstatus.d.envMissing')), go: 'envs' });
   const sch = S.data.schedules.filter((x) => x.project === p.id);
-  items.push({ key: 'schedule', st: sch.some((x) => x.enabled) || p.manualOnly ? 'done' : (sch.length ? 'gap' : 'missing'), detail: sch.some((x) => x.enabled) ? t('pstatus.d.schedOk', { n: sch.filter((x) => x.enabled).length }) : (p.manualOnly ? t('pstatus.d.schedManual') : (sch.length ? t('pstatus.d.schedPaused') : t('pstatus.d.schedMissing'))), go: 'schedules' });
+  items.push({ key: 'schedule', st: sch.some((x) => x.enabled) || sch.some((x) => x.kind === 'manual') || p.manualOnly ? 'done' : (sch.length ? 'gap' : 'missing'), detail: sch.some((x) => x.enabled && x.kind !== 'manual') ? t('pstatus.d.schedOk', { n: sch.filter((x) => x.enabled).length }) : (p.manualOnly || sch.some((x) => x.kind === 'manual') ? t('pstatus.d.schedManual') : (sch.length ? t('pstatus.d.schedPaused') : t('pstatus.d.schedMissing'))), go: 'schedules' });
   const r = latestRun(p.id);
   const reasons = r ? Array.from(new Set(Object.values(r.cells).map((c) => c.reason).filter((x) => x && x !== 'disabled_by_config' && x !== 'no_target').concat(r.uninspected.map((u) => u.reason)))) : [];
   const health = !r ? null : (r.status === 'succeeded' ? 'ok' : r.status);
@@ -2422,6 +2474,41 @@ function credModal(existing) {
 }
 function fakeHash(s) { let x = 2166136261; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619) >>> 0; } return ('00000000' + x.toString(16)).slice(-8); }
 
+// ---------------------------------------------------------------- scanned elsewhere (Part A, read only)
+
+/** The "Scanned elsewhere" section: one row per profile of the external store. No Run now, schedule, settings or triage. */
+function externalCard() {
+  const cols = [
+    { head: t('ext.profile'), cell: (x) => h('a', { href: '#/external/' + x.profile, text: x.profile }) },
+    { head: t('projects.open'), cell: (x) => fmtNum(SEVERITIES.reduce((a, k) => a + x.counts[k], 0)) },
+    { head: t('ext.lastScan'), cell: (x) => h('span', null, fmtRel(x.lastAt), ' ', x.partial ? badge(t('ext.partial'), 'warn') : null, staleExternal(x) ? badge(t('overview.notRecent'), 'warn') : null) },
+  ];
+  return card(t('ext.title'), h('div', null, h('p', { class: 'help', text: t('ext.sub') }), table(cols, S.data.external, { onRow: (x) => { location.hash = '#/external/' + x.profile; }, emptyKey: 'ext.empty' })));
+}
+/** A profile of the external store: severity counts, its findings (new / existing), the time of the last scan and the warning. */
+function screenExternal(profile) {
+  const x = S.data.external.find((e) => e.profile === profile);
+  if (!x) return h('div', null, pageHead(t('common.notFound')), empty('projects.notFound', h('a', { href: '#/projects', text: t('common.back') })));
+  const st = staleExternal(x);
+  const tiles = h('div', { class: 'tiles' }, SEVERITIES.map((k) => h('div', { class: 'tile sev-tile sev-' + k },
+    h('span', { class: 'tile-label', text: t('sev.' + k) }), h('span', { class: 'tile-num', text: fmtNum(x.counts[k]) }))));
+  const cols = [
+    { head: t('ff.severity'), cell: (f) => h('span', null, badge(t('sev.' + f.sev), 'sev sev-' + f.sev), ' ', badge(t('scan.' + (f.mark === 'new' ? 'new' : 'continuing')), 'scan scan-' + (f.mark === 'new' ? 'new' : 'continuing'))) },
+    { head: t('task.fRule'), cell: (f) => code(f.rule) },
+    { head: t('ff.tool'), cell: (f) => f.tool },
+    { head: t('task.fLocation'), cell: (f) => code(f.loc) },
+  ];
+  return h('div', null,
+    h('p', { class: 'crumbs' }, h('a', { href: '#/projects', text: t('nav.projects') }), ' / ', profile),
+    pageHead(profile, t('ext.badge')),
+    h('div', { class: 'notice' }, t('ext.readOnly')),
+    st ? h('div', { class: 'alert warn' }, t('ext.stale', { when: fmtRel(x.lastAt) })) : null,
+    x.partial ? h('div', { class: 'alert warn' }, t('ext.partial')) : null,
+    card(t('ext.lastScan'), h('p', null, fmtDate(x.lastAt))),
+    tiles,
+    card(t('nav.findings'), table(cols, x.findings, { emptyKey: 'ext.empty' })));
+}
+
 // ---------------------------------------------------------------- schedules
 
 /** Minimal 5-field cron: *, n, a-b, a,b, * /n. Returns null if invalid. */
@@ -2464,43 +2551,52 @@ function nextRuns(cron, tz, count) {
   }
   return out;
 }
-const SCAN_TYPES = ['full', 'code', 'cloud', 'dast'];
+/** A schedule row: project, the schedule and its zone, next scan, the last time left out and why, pause / resume, edit. */
 function schedulesTable(list) {
   const cols = [
     { head: t('sched.project'), cell: (s) => h('a', { href: '#/projects/' + s.project, text: s.project }) },
-    { head: t('sched.type'), cell: (s) => t('scanType.' + s.type) },
-    { head: t('sched.cron'), cell: (s) => h('span', null, code(s.cron), ' ', h('span', { class: 'muted small', text: s.tz })) },
-    { head: t('sched.next'), cell: (s) => { if (!s.enabled) return badge(t('sched.paused'), 'muted'); const n = nextRuns(s.cron, s.tz, 3) || []; return h('ul', { class: 'mini' }, n.map((x) => h('li', { text: fmtDate(x) }))); } },
-    { head: t('sched.enabled'), cell: (s) => toggle(s.enabled ? t('sched.on') : t('sched.off'), s.enabled, (v) => { s.enabled = v; addAudit('schedules', v ? 'audit.schedResumed' : 'audit.schedPaused', s.id + ' (' + s.project + ')'); toast(v ? t('sched.resumedToast') : t('sched.pausedToast')); render(); }, guard('schedules', {})) },
-    { head: t('common.actions'), cell: (s) => h('div', { class: 'row' }, btn(t('sched.runNow'), () => runNow(s.project, s.type), { kind: 'small', perm: 'schedules' }), btn(t('common.edit'), () => schedModal(s), { kind: 'small', perm: 'schedules' }), btn(t('common.delete'), () => confirmModal(t('sched.deleteTitle'), t('sched.deleteConfirm'), t('common.delete'), () => { S.data.schedules = S.data.schedules.filter((x) => x !== s); addAudit('schedules', 'audit.schedDeleted', s.id); render(); }, true), { kind: 'small danger', perm: 'schedules' })) },
+    { head: t('nav.schedules'), cell: (s) => schedSummary(s) },
+    { head: t('sched.nextOne'), cell: (s) => { if (!s.enabled) return badge(t('sched.paused'), 'muted'); const n = schedNext(s); return n === null ? '—' : fmtDate(n); } },
+    { head: t('sched.lastSkip'), cell: (s) => s.lastSkip ? h('span', null, fmtRel(s.lastSkip.at), ' ', h('span', { class: 'muted small', text: t('sched.skip.' + s.lastSkip.reason) })) : '—' },
+    { head: t('sched.enabled'), cell: (s) => toggle(s.enabled ? t('sched.on') : t('sched.off'), s.enabled, (v) => { s.enabled = v; if (v) s.since = NOW; addAudit('schedules', v ? 'audit.schedResumed' : 'audit.schedPaused', s.id + ' (' + s.project + ')'); toast(v ? t('sched.resumedToast') : t('sched.pausedToast')); render(); }, guard('schedules', {})) },
+    { head: t('common.actions'), cell: (s) => h('div', { class: 'row' }, btn(t('sched.runNow'), () => runNow(s.project, 'full'), { kind: 'small', perm: 'schedules' }), btn(t('common.edit'), () => schedModal(s), { kind: 'small', perm: 'schedules' })) },
   ];
   return table(cols, list, { emptyKey: 'sched.empty' });
 }
 function screenSchedules() {
   return h('div', null,
-    pageHead(t('sched.title'), t('sched.sub'), [btn(t('sched.add'), () => schedModal(null), { kind: 'primary', perm: 'schedules' })]),
+    pageHead(t('sched.title'), t('sched.sub')),
     h('div', { class: 'alert info' }, t('sched.oneRunner')),
     card(t('sched.all'), schedulesTable(S.data.schedules)),
     card(t('sched.later'), h('p', { class: 'help', text: t('sched.laterHelp') }), laterBadge()));
 }
+/** The Schedules tab of a project: its one schedule, the next scan, the last time left out with its reason. */
+function projSchedule(p, ro) {
+  const sc = schedOf(p.id);
+  const st = staleOf(p);
+  return card(t('project.tabSchedules'), h('div', null,
+    st ? h('div', { class: 'alert warn' }, st.never ? t('overview.neverScanned') : t('ext.stale', { when: fmtRel(st.at) })) : null,
+    sc ? schedulesTable([sc]) : h('p', { class: 'help', text: p.manualOnly ? t('sched.manualOnlyHelp') : t('sched.empty') })),
+    sc ? null : btn(t('sched.add'), () => schedModal(null, p.id), { kind: 'primary', perm: 'schedules' }));
+}
 function schedModal(s, projectId) {
-  const st = s ? deepCopy(s) : { id: 's' + (S.data.schedules.length + 10), project: projectId || (S.data.projects[0] && S.data.projects[0].id), type: 'full', cron: '0 3 * * *', tz: S.tz, enabled: true };
+  const st = s ? deepCopy(s) : { id: 's' + (S.data.schedules.length + 10), project: projectId || (S.data.projects[0] && S.data.projects[0].id), kind: 'daily', time: '03:00', weekday: 1, tz: S.tz, enabled: true, since: NOW, lastSkip: null };
   const TZS = ['UTC', 'Asia/Tokyo', 'Europe/Dublin', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles', 'Asia/Kolkata', 'Australia/Sydney'];
-  const presets = [['0 3 * * *', 'sched.pDaily'], ['0 3 * * 1', 'sched.pWeekly'], ['0 */6 * * *', 'sched.p6h']];
   const draw = () => {
-    const nr = nextRuns(st.cron, st.tz, 5);
-    const preview = h('div', { class: 'preview', 'aria-live': 'polite' }, nr === null ? h('p', { class: 'error', text: t('sched.errCron') }) : [h('p', { class: 'help', text: t('sched.nextPreview') }), h('ul', { class: 'mini' }, nr.map((x) => h('li', { text: fmtDate(x) })))]);
-    const cronIn = input({ value: st.cron, oninput: (e) => { st.cron = e.target.value; const box = document.querySelector('.modal .preview'); if (box) { const fresh = nextRuns(st.cron, st.tz, 5); clear(box); append(box, fresh === null ? [h('p', { class: 'error', text: t('sched.errCron') })] : [h('p', { class: 'help', text: t('sched.nextPreview') }), h('ul', { class: 'mini' }, fresh.map((x) => h('li', { text: fmtDate(x) })))]); } }, spellcheck: 'false' });
+    const timeOk = /^([01]\d|2[0-3]):[0-5]\d$/.test(st.time);
+    const nx = st.kind === 'manual' || !timeOk ? null : schedNext({ ...st, enabled: true });
     modal(s ? t('sched.edit') : t('sched.add'), h('div', null,
-      field(t('sched.project'), select(S.data.projects.map((p) => [p.id, p.id]), st.project, (v) => { st.project = v; })),
-      field(t('sched.type'), select(SCAN_TYPES.map((x) => [x, t('scanType.' + x)]), st.type, (v) => { st.type = v; })),
-      field(t('sched.cron'), cronIn, t('sched.cronHelp')),
-      h('div', { class: 'row' }, presets.map(([c, k]) => btn(t(k), () => { st.cron = c; draw(); }, { kind: 'small' }))),
-      field(t('sched.tz'), select(TZS.map((z) => [z, z]), st.tz, (v) => { st.tz = v; draw(); })),
+      field(t('sched.project'), select(S.data.projects.map((p) => [p.id, p.id]), st.project, (v) => { st.project = v; }, s ? { disabled: true } : {})),
+      field(t('wiz.when'), select([['daily', t('sched.kindDaily')], ['weekly', t('sched.kindWeekly')], ['manual', t('sched.manualOnly')]], st.kind, (v) => { st.kind = v; draw(); })),
+      st.kind === 'weekly' ? field(t('sched.weekday'), select([0, 1, 2, 3, 4, 5, 6].map((d) => [String(d), weekdayName(d)]), String(st.weekday), (v) => { st.weekday = Number(v); draw(); })) : null,
+      st.kind === 'manual' ? null : field(t('sched.time'), input({ type: 'time', value: st.time, oninput: (e) => { st.time = e.target.value; }, onchange: draw }), null, timeOk ? null : t('sched.errTime')),
+      st.kind === 'manual' ? null : field(t('sched.tz'), select(TZS.map((z) => [z, z]), st.tz, (v) => { st.tz = v; draw(); })),
       toggle(t('sched.enabled'), st.enabled, (v) => { st.enabled = v; }),
-      preview),
+      nx === null ? null : h('p', { class: 'help', text: t('sched.nextOnePreview') + ' ' + fmtDate(nx) })),
     [btn(t('common.cancel'), closeModal), btn(t('common.save'), () => {
-      if (!parseCron(st.cron)) { draw(); return; }
+      if (st.kind !== 'manual' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(st.time)) { draw(); return; }
+      // S-5: a change or a resume only counts due times after now.
+      st.since = NOW;
       if (s) Object.assign(s, st); else S.data.schedules.push(st);
       addAudit('schedules', s ? 'audit.schedUpdated' : 'audit.schedCreated', st.id + ' (' + st.project + ')');
       closeModal(); toast(t('common.saved')); render();
@@ -3151,6 +3247,7 @@ function render() {
   if (route === 'projects' && arg === 'new') view = screenEasy();
   else if (route === 'projects' && arg === 'new-advanced') view = screenWizard();
   else if (route === 'projects' && arg) view = screenProject(decodeURIComponent(arg));
+  else if (route === 'external' && arg) view = screenExternal(decodeURIComponent(arg));
   else if (route === 'runs' && arg) view = screenRun(arg);
   else if (route === 'findings' && arg) view = screenFinding(arg);
   else if (ROUTES[route]) view = ROUTES[route]();

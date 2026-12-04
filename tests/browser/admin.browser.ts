@@ -531,11 +531,12 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
       t('wiz.step.source'),
       t('wiz.step.components'),
       t('admin.wiz.step.scope'),
+      t('wiz.step.schedule'),
       t('wiz.step.review'),
     ]);
     await kept('ol.stepper li.stp.cur');
     await kept('.wiz-nav button.btn.primary', 'wiz.next');
-    for (const k of ['wiz.step.clouds', 'wiz.step.envs', 'wiz.step.schedule']) await removedText(k, 'ol.stepper');
+    for (const k of ['wiz.step.clouds', 'wiz.step.envs']) await removedText(k, 'ol.stepper');
     for (const k of ['wiz.saveExit', 'tpl.title', 'project.gitCred']) await removedText(k, CONTROLS);
     await kept('.field label', 'projects.id');
     await kept('fieldset.checks.kind legend', 'wiz.srcType');
@@ -581,12 +582,19 @@ describe.each(['en', 'ja'] as const)('admin UI from a fresh clone, locale %s', (
     await shot('wizard-scope');
     await page.locator('.wiz-nav button', { hasText: t('wiz.next') }).click();
 
-    // ---- step 4: review, create with "run now".
+    // ---- step 4: schedule (docs/specs/admin-schedule-and-external-store.md §1.1 item 1): the default is every day at 03:00.
+    await page.locator('#wiz-sched-kind-daily').waitFor();
+    expect(await page.locator('#wiz-sched-kind-daily').isChecked()).toBe(true);
+    expect(await page.locator('#wiz-sched-time').inputValue()).toBe('03:00');
+    await shot('wizard-schedule');
+    await page.locator('.wiz-nav button', { hasText: t('wiz.next') }).click();
+
+    // ---- step 5: review, create with "run now".
     await page.locator('dl.kv').waitFor();
     const dts = await page.locator('dl.kv dt').allInnerTexts();
-    // The last row is the places kept out of the open count (ADR-0011); the wizard sets none here.
-    expect(dts).toEqual([t('projects.id'), t('admin.wiz.source'), t('projects.components'), t('admin.wiz.scope'), t('excl.title')]);
-    expect(await page.locator('dl.kv dd').allInnerTexts()).toEqual([PROJECT_ID, '.', expect.any(String), t('easy.plan.leaks'), '—']);
+    // The row after the places kept out of the open count (ADR-0011) is the schedule.
+    expect(dts).toEqual([t('projects.id'), t('admin.wiz.source'), t('projects.components'), t('admin.wiz.scope'), t('excl.title'), t('wiz.step.schedule')]);
+    expect(await page.locator('dl.kv dd').allInnerTexts()).toEqual([PROJECT_ID, '.', expect.any(String), t('easy.plan.leaks'), '—', expect.stringContaining('03:00')]);
     await kept('.alert.info', 'admin.wiz.notCovered');
     await kept('label.toggle', 'wiz.runNow');
     expect(await page.locator('label.toggle input').isChecked()).toBe(true);

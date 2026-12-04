@@ -123,7 +123,8 @@ describe('progress while a scan runs (§10.3)', () => {
 
   it('the severity tiles are built only when a report exists', () => {
     const calls = [...APP_JS.matchAll(/sevTiles\(/g)].length;
-    expect(calls).toBe(2); // the definition and one call
+    expect(calls).toBe(3); // the definition, the project page, and the "Scanned elsewhere" page (§3.5: only with a report)
+    expect(APP_JS).toMatch(/var none = p\.neverScanned \|\| summary\.reportAt === null;\n\s+if \(!none\) wrap\.appendChild\(sevTiles\(summary\)\)/);
     // Review of 2026-12-03: and not when no check finished (outcome 'none').
     expect(APP_JS).toMatch(/if \(data\.results && data\.results\.reportAt !== null && !\(cov && cov\.outcome === 'none'\)\) wrap\.appendChild\(sevTiles\(data\.results\)\)/);
   });

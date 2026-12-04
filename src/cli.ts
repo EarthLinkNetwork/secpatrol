@@ -34,6 +34,7 @@ import { createMasker, IDENTITY_MASKER } from './dashboard/mask.js';
 import { renderDashboardHtml } from './dashboard/render.js';
 import { DEFAULT_LISTEN_PORT as DEFAULT_ADMIN_PORT, startAdmin } from './admin/server.js';
 import { PASSWORD_MIN, readSecretLines, resetPassword } from './admin/auth.js';
+import { storePull } from './cli/store-pull.js';
 import { ALL_SCANNERS, detectProject, recommendScanners, renderConfig, renderWorkflow, type InitAnswers, type ScannerChoice } from './init/wizard.js';
 
 const EXIT_OK = 0;
@@ -563,6 +564,32 @@ program
     );
     if (unreadable.length > 0) process.stderr.write(`::warning::dashboard: unreadable profile(s): ${unreadable.join(', ')}\n`);
     process.exit(EXIT_OK);
+  });
+
+const storeCmd = program.command('store').description('Work with a git store written by `secscan run` (store.kind: git)');
+
+storeCmd
+  .command('pull')
+  .description(
+    'Copy the profiles of a git store into a local directory (<out>/current -> gen-*/) so the admin UI can show them read-only ' +
+      '(docs/specs/admin-schedule-and-external-store.md §4.1). Exit 0: every branch copied, 1: some kept their previous copy, 2: none could be read.',
+  )
+  .requiredOption('--repo <owner/name>', 'GitHub repository of the store (always https://github.com/<owner>/<name>.git)')
+  .requiredOption('--out <dir>', 'output directory; readers use <dir>/current')
+  .option('--branch <name>', 'a branch holding profiles (repeatable)', (v: string, all: string[]) => [...all, v], [] as string[])
+  .option('--branches <glob>', 'branches by glob, e.g. "state-*" (repeatable)', (v: string, all: string[]) => [...all, v], [] as string[])
+  .option('--path-prefix <dir>', 'directory of the profiles inside the repository', 'secpatrol')
+  .option('--token-env <NAME>', 'env var holding the git token', 'SECPATROL_REPORTS_TOKEN')
+  .action(async (opts: { repo: string; out: string; branch: string[]; branches: string[]; pathPrefix: string; tokenEnv: string }) => {
+    const r = await storePull({
+      repo: opts.repo,
+      out: opts.out,
+      branches: opts.branch,
+      branchGlobs: opts.branches,
+      pathPrefix: opts.pathPrefix,
+      tokenEnv: opts.tokenEnv,
+    });
+    process.exit(r.exit);
   });
 
 const adminCmd = program

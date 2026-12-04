@@ -37,7 +37,10 @@ const DYNAMIC: Record<string, readonly string[]> = {
   'admin.scanHint.': ['trivy_fs', 'retry'],
   'admin.scanner.': ALL_SCANNERS,
   'easy.plan.': SCOPE_IDS.flatMap((id) => [id, id + 'Help']),
-  'wiz.step.': ['source', 'components', 'review'],
+  'wiz.step.': ['source', 'components', 'schedule', 'review'],
+  // docs/specs/admin-schedule-and-external-store.md §3.4: the schedule form and the reasons a due time was left out.
+  'admin.sched.kind.': ['manual', 'daily', 'weekly'],
+  'admin.sched.skip.': ['already_running', 'too_old', 'start_failed'],
   // §10.6 P2-1: the components step help moved to an admin key (no templates, no merging in this version).
   'wiz.stepHelp.': ['source'],
   'admin.wiz.stepHelp.': ['components', 'scope', 'review'],
@@ -166,7 +169,8 @@ describe('screens against the mock (§5.1)', () => {
     ['nav Findings and Runs', /nav\.(findings|runs|reports|tools|integrations|audit|settings|schedules|credentials|users)/],
     ['project tabs, save and discard, danger zone', /project\.tab|common\.save|common\.discard|project\.danger/],
     ['findings filters, chips, bulk and row actions', /ff\.search|class: 'filters'|class: 'bulk|act\.(resolve|ignore|assign)/],
-    ['wizard clouds, envs, schedule and drafts', /wiz\.step\.(clouds|envs|schedule)|wiz\.draft|tpl\./],
+    // The schedule step is built since docs/specs/admin-schedule-and-external-store.md (it is no longer removed).
+    ['wizard clouds, envs and drafts', /wiz\.step\.(clouds|envs)|wiz\.draft|tpl\./],
   ];
   for (const [name, re] of removed) it(`removes: ${name}`, () => expect(APP_JS).not.toMatch(re));
 });

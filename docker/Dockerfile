@@ -95,8 +95,8 @@ RUN ln -s /app/dist/cli.js /usr/local/bin/secscan && chmod 0755 /app/dist/cli.js
 # Non-root user (uid/gid 10001). State dir is writable; scan targets are mounted :ro.
 RUN groupadd -g 10001 secscan \
  && useradd -u 10001 -g 10001 -m -s /usr/sbin/nologin secscan \
- && mkdir -p /state /scan-out /trivy-cache \
- && chown -R 10001:10001 /state /scan-out /trivy-cache
+ && mkdir -p /state /scan-out /trivy-cache /external-store \
+ && chown -R 10001:10001 /state /scan-out /trivy-cache /external-store
 USER 10001:10001
 # One image serves several compose services (secscan runs once and exits; scheduler, dashboard and
 # admin stay up), so a single image-wide probe would mark the one-shot runs unhealthy. The admin

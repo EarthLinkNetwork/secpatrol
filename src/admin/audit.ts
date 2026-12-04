@@ -13,7 +13,11 @@ export type AuditEvent =
   | 'password.reset'
   | 'project.created'
   | 'project.excludes_changed'
-  | 'run.started';
+  | 'run.started'
+  | 'schedule.changed'
+  | 'schedule.paused'
+  | 'schedule.resumed'
+  | 'schedule.skipped';
 
 export interface AuditEntry {
   at: string;

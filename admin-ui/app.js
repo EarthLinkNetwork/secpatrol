@@ -18,7 +18,7 @@
   var locale = readLocale();
   var LANGUAGE_IDS = ['javascript', 'typescript', 'php', 'python', 'java', 'go', 'terraform', 'ruby', 'csharp', 'kotlin', 'rust'];
   var SCOPE_IDS = ['codeBugs', 'leaks', 'parts', 'infraCode'];
-  var WIZ_STEPS = ['source', 'components', 'scope', 'review'];
+  var WIZ_STEPS = ['source', 'components', 'scope', 'schedule', 'review'];
 
   var SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'];
 
@@ -428,6 +428,64 @@
   function stepName(k) { return k === 'scope' ? t('admin.wiz.step.scope') : t('wiz.step.' + k); }
   /** §10.6 P2-1: only the source step keeps the mock's help; the others say what this version does. */
   function stepHelp(k) { return k === 'source' ? t('wiz.stepHelp.' + k) : t('admin.wiz.stepHelp.' + k); }
+
+  // ---------------------------------------------------------------- schedules (docs/specs/admin-schedule-and-external-store.md §3.4)
+
+  var SCHED_KINDS = ['manual', 'daily', 'weekly'];
+  var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+  function browserZone() {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (e) { return 'UTC'; }
+  }
+  /** The default of the wizard: every day at 03:00 in the zone of this browser. */
+  function defaultSchedule() { return { kind: 'daily', time: '03:00', weekday: 1, tz: browserZone(), enabled: true }; }
+  /** The schedule of the API (`project.schedule`) as an editable draft. */
+  function draftOf(s) { return { kind: s.kind, time: s.time || '03:00', weekday: s.weekday === null || s.weekday === undefined ? 1 : s.weekday, tz: s.tz || browserZone(), enabled: s.enabled !== false }; }
+  /** The request body of a draft: weekday only for weekly, time and zone not for manual. */
+  function schedBody(s) {
+    if (s.kind === 'manual') return { kind: 'manual', enabled: s.enabled };
+    var b = { kind: s.kind, time: s.time, tz: s.tz, enabled: s.enabled };
+    if (s.kind === 'weekly') b.weekday = s.weekday;
+    return b;
+  }
+  /** The first problem of a draft as an error text, or null. The server checks again. */
+  function schedError(s) {
+    if (s.kind === 'manual') return null;
+    if (!TIME_RE.test(s.time)) return t('admin.sched.errTime');
+    if (!s.tz) return t('admin.sched.errSave');
+    return null;
+  }
+  /** Day names of the language in use (0 = Sunday); 2026-01-04 is a Sunday. */
+  function weekdayName(d) {
+    try { return new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 0, 4 + d))); } catch (e) { return String(d); }
+  }
+  function schedSummary(s) {
+    if (s.kind === 'manual') return t('admin.sched.sum.manual');
+    if (s.kind === 'weekly') return t('admin.sched.sum.weekly', { day: weekdayName(s.weekday), time: s.time, tz: s.tz });
+    return t('admin.sched.sum.daily', { time: s.time, tz: s.tz });
+  }
+  function zoneOptions(current) {
+    var zs = [];
+    try { zs = Intl.supportedValuesOf('timeZone').slice(); } catch (e) { zs = []; }
+    if (zs.indexOf('UTC') < 0) zs.unshift('UTC');
+    if (current && zs.indexOf(current) < 0) zs.unshift(current);
+    return zs.map(function (z) { return [z, z]; });
+  }
+  /** The schedule form (wizard step and project page): kind, weekday, time, zone. `idp` makes the ids unique; `onchange` redraws. */
+  function scheduleForm(s, idp, onchange) {
+    var kinds = h('fieldset', { class: 'checks kind' }, h('legend', { text: t('admin.sched.when') }), SCHED_KINDS.map(function (k) {
+      return h('label', { class: 'check' }, h('input', { id: idp + '-kind-' + k, type: 'radio', name: idp + '-kind', checked: s.kind === k || null, onchange: function () { s.kind = k; onchange(); } }), h('span', { text: t('admin.sched.kind.' + k) }));
+    }));
+    if (s.kind === 'manual') return h('div', null, kinds, h('p', { class: 'help', text: t('admin.sched.manualHelp') }));
+    var days = [0, 1, 2, 3, 4, 5, 6].map(function (d) { return [String(d), weekdayName(d)]; });
+    return h('div', null, kinds,
+      h('div', { class: 'form-grid' },
+        s.kind === 'weekly' ? field(t('admin.sched.weekday'), select(days, String(s.weekday), function (v) { s.weekday = Number(v); }, { id: idp + '-weekday' })) : null,
+        field(t('admin.sched.time'), input({ id: idp + '-time', type: 'time', value: s.time, oninput: function (e) { s.time = e.target.value; } })),
+        field(t('sched.tz'), select(zoneOptions(s.tz), s.tz, function (v) { s.tz = v; }, { id: idp + '-tz' }), t('admin.sched.tzHelp'))));
+  }
+  function staleText(st) {
+    return st.reason === 'never' ? t('admin.stale.never') : t('admin.stale.old', { when: fmtDate(st.lastScanned) });
+  }
   var RUN_STATUS = { queued: 'queued', running: 'running', done: 'succeeded', failed: 'failed' };
   /**
    * §10.1: the run badge and the reason lines (catalog keys) from the run, `coverage.ofRun` and
@@ -490,11 +548,18 @@
 
   // ---------------------------------------------------------------- projects list
 
+  /** SECPATROL_ADMIN_MODE=view (Part R): no wizard, no Run now, no settings. */
+  function isView() { return !!S.session && S.session.mode === 'view'; }
+
   function screenProjects() {
     var wrap = h('div', null,
-      pageHead(t('projects.title'), t('admin.projects.sub'), [btn(t('projects.add'), function () { S.wiz = null; location.hash = '#/projects/new'; }, { kind: 'primary' })]));
+      pageHead(t('projects.title'), isView() ? t('admin.viewOnly.sub') : t('admin.projects.sub'),
+        isView() ? null : [btn(t('projects.add'), function () { S.wiz = null; location.hash = '#/projects/new'; }, { kind: 'primary' })]));
     var body = h('div');
     wrap.appendChild(body);
+    var extBody = h('div');
+    wrap.appendChild(extBody);
+    if (S.session && S.session.external) loadExternalList(extBody);
     apiS('GET', '/api/projects').then(function (r) {
       if (guard401(r)) return;
       if (r.status !== 200) { body.appendChild(h('div', { class: 'alert error', role: 'alert' }, t('admin.errInternal'))); return; }
@@ -508,16 +573,109 @@
           return runBadge(runView(p.run, outcome === null ? null : (p.run && p.run.runId) || '', outcome));
         } },
       ];
-      body.appendChild(card(t('projects.all'), table(cols, r.data.projects || [], 'projects.empty')));
+      var list = r.data.projects || [];
+      var stale = list.filter(function (p) { return p.staleness && p.staleness.stale; });
+      if (stale.length && !isView()) body.appendChild(staleCard(stale));
+      body.appendChild(card(t('projects.all'), table(cols, list, isView() ? 'admin.viewOnly.noProjects' : 'projects.empty')));
     });
     return wrap;
+  }
+
+  // ---------------------------------------------------------------- "Scanned elsewhere" (Part A, read only)
+
+  /** The staleness and coverage marks of one external profile (§3.5): never Run now, no settings. */
+  function extMarks(p) {
+    var marks = [];
+    if (p.neverScanned) marks.push(badge(t('admin.ext.never'), 'warn'));
+    else if (p.stale) marks.push(badge(t('admin.ext.stale'), 'warn'));
+    if (p.partial) marks.push(badge(t('admin.ext.partial'), 'warn'));
+    return marks.length ? h('span', null, marks.map(function (m, i) { return [i ? ' ' : null, m]; })) : '—';
+  }
+
+  function loadExternalList(into) {
+    apiS('GET', '/api/external').then(function (r) {
+      if (guard401(r)) return;
+      if (r.status !== 200) { into.appendChild(h('div', { class: 'alert error', role: 'alert' }, t('admin.errInternal'))); return; }
+      var cols = [
+        { head: t('admin.ext.profile'), cell: function (p) { return h('a', { href: '#/external/' + encodeURIComponent(p.profile), text: p.profile }); } },
+        { head: t('projects.open'), cell: function (p) { return p.open === null || p.open === undefined ? '—' : fmtNum(p.open); } },
+        { head: t('admin.ext.lastScan'), cell: function (p) { return p.lastScannedAt ? fmtDate(p.lastScannedAt) : t('admin.ext.never'); } },
+        { head: t('admin.ext.checks'), cell: extMarks },
+      ];
+      var profiles = r.data.profiles || [];
+      var emptyKey = r.data.available === false ? 'admin.ext.unavailable' : 'admin.ext.empty';
+      into.appendChild(card(t('admin.ext.title'), h('div', null, h('p', { class: 'help', text: t('admin.ext.sub') }), table(cols, profiles, emptyKey))));
+    });
+  }
+
+  function screenExternal(profile) {
+    var wrap = h('div');
+    var titles = { open: {}, toggle: function (fp) { if (titles.open[fp] === true) delete titles.open[fp]; else titles.open[fp] = true; draw(); } };
+    var data = null, notFound = false;
+    function draw() { redraw(drawNow); }
+    function drawNow() {
+      clear(wrap);
+      wrap.appendChild(h('p', { class: 'crumbs' }, h('a', { href: '#/projects', text: t('nav.projects') }), ' / ', t('admin.ext.title'), ' / ', profile));
+      if (notFound) {
+        wrap.appendChild(pageHead(t('common.notFound')));
+        wrap.appendChild(empty('admin.ext.notFound', h('a', { href: '#/projects', text: t('common.back') })));
+        return;
+      }
+      if (!data) { wrap.appendChild(pageHead(profile)); return; }
+      var p = data.profile, summary = data.summary;
+      wrap.appendChild(pageHead(profile, t('admin.ext.readOnly')));
+      // §3.5: one rule for staleness; the warning stands above the numbers.
+      if (p.neverScanned) wrap.appendChild(h('div', { class: 'alert warn' }, t('admin.ext.neverAlert')));
+      else if (p.stale) wrap.appendChild(h('div', { class: 'alert warn' }, t('admin.ext.staleAlert', { when: fmtDate(p.lastScannedAt) })));
+      if (p.partial) wrap.appendChild(h('div', { class: 'alert warn' }, t('admin.ext.partialAlert')));
+      wrap.appendChild(card(t('admin.ext.lastScan'), kv([[t('admin.ext.lastScan'), p.lastScannedAt ? fmtDate(p.lastScannedAt) : t('admin.ext.never')], [t('admin.ext.checks'), extMarks(p)]])));
+      var none = p.neverScanned || summary.reportAt === null;
+      if (!none) wrap.appendChild(sevTiles(summary));
+      // resultsCard reads `coverage.outcome` to word an empty list; an external profile has only complete / partial / none.
+      summary.coverage = { ofRun: null, outcome: p.neverScanned ? 'none' : p.partial ? 'partial' : 'complete', scanners: [] };
+      wrap.appendChild(resultsCard(summary, data.findings || [], null, titles));
+    }
+    draw();
+    apiS('GET', '/api/external/' + encodeURIComponent(profile)).then(function (r) {
+      if (guard401(r)) return;
+      if (r.status === 404) { notFound = true; draw(); return; }
+      if (r.status !== 200) { draw(); return; }
+      data = r.data;
+      draw();
+    });
+    return wrap;
+  }
+
+  /** §3.5: the projects whose last finished scan is older than their schedule allows, with Run now. */
+  function staleCard(list) {
+    function runNow(p) {
+      apiS('POST', '/api/projects/' + encodeURIComponent(p.id) + '/runs', {}).then(function (r) {
+        if (guard401(r)) return;
+        if (r.status === 202) toast(t('admin.runs.started'), 'ok');
+        else if (r.status === 409 && r.data && r.data.error === 'stopping') toast(t('admin.runStopping'), 'warn');
+        else if (r.status === 409) toast(t('admin.runAlready', { project: p.id }), 'warn');
+        else toast(t('admin.errInternal'), 'error');
+        redraw(render);
+      });
+    }
+    var cols = [
+      { head: t('projects.name'), cell: function (p) { return h('a', { href: '#/projects/' + encodeURIComponent(p.id), text: p.id }); } },
+      { head: t('admin.stale.last'), cell: function (p) { return p.staleness.reason === 'never' ? t('admin.stale.neverShort') : fmtDate(p.staleness.lastScanned); } },
+      { head: t('common.actions'), cell: function (p) {
+        var busy = p.run && (p.run.state === 'queued' || p.run.state === 'running');
+        return btn(t('sched.runNow'), function () { runNow(p); }, { kind: 'small', disabled: busy, id: 'stale-run-' + p.id });
+      } },
+    ];
+    var c = card(t('admin.stale.title'), h('div', null, h('p', { class: 'help', text: t('admin.stale.help') }), table(cols, list, 'projects.empty')));
+    c.id = 'stale-card';
+    return c;
   }
 
   // ---------------------------------------------------------------- "Add project" wizard (§5.1)
 
   function newWizard() {
     return { step: 0, maxStep: 0, id: '', description: '', srcType: 'path', repo: '', localPath: '.', components: [], detected: false,
-      detectionId: null, truncated: false, scope: [], scopeSet: false, excludePaths: [], runNow: true, err: null, busy: false,
+      detectionId: null, truncated: false, scope: [], scopeSet: false, excludePaths: [], schedule: defaultSchedule(), runNow: true, err: null, busy: false,
       facts: null, factsBusy: false, factsErr: null, redetected: false, exErr: null, detectSeq: 0, factsSeq: 0 };
   }
   /**
@@ -593,12 +751,14 @@
       if (!w.scope.length) return t('easy.confirm.nothing');
       if (w.exErr !== null) return exclErrText(w.exErr);
     }
+    if (step === 3) return schedError(w.schedule);
     return null;
   }
   /** A refused source or a failed create, as the user should read it. */
   function apiError(r) {
     if (r.data && r.data.error === 'invalid_source') return reasonText(r.data.reason);
     if (r.data && r.data.error === 'exists') return t('projects.errExists');
+    if (r.data && r.data.error === 'invalid_schedule') return t('admin.sched.errSave');
     if (r.data && /^clone_|^config_invalid$/.test(String(r.data.error))) return reasonText(r.data.error);
     if (r.data && r.data.error === 'invalid_input') {
       var f = r.data.fields || [];
@@ -675,7 +835,7 @@
       w.busy = true; draw();
       var body = { id: w.id, description: w.description, source: wizSource(w), detectionId: w.detectionId, runNow: w.runNow,
         components: w.components.map(function (c) { return { name: c.name.trim(), path: c.path.trim(), languages: c.languages }; }), scope: w.scope,
-        excludePaths: exclRows(w).map(function (e) { return { glob: e.glob, reason: e.reason }; }) };
+        excludePaths: exclRows(w).map(function (e) { return { glob: e.glob, reason: e.reason }; }), schedule: schedBody(w.schedule) };
       apiS('POST', '/api/projects', body).then(function (r) {
         w.busy = false;
         if (guard401(r)) return;
@@ -773,6 +933,7 @@
         rows.length ? h('ul', { class: 'wc-list' }, rows) : h('p', { class: 'muted', text: t('excl.none') }),
         btn(t('excl.add'), function () { w.excludePaths.push({ glob: '', reason: '' }); draw(); }, { id: 'excl-add' }));
     }
+    function scheduleStep() { return scheduleForm(w.schedule, 'wiz-sched', draw); }
     function reviewStep() {
       var missing = [];
       for (var i = 0; i < WIZ_STEPS.length - 1; i++) { var e = wizError(w, i); if (e) missing.push(stepName(WIZ_STEPS[i]) + ': ' + e); }
@@ -785,6 +946,7 @@
           [t('projects.components'), w.components.length ? h('span', null, w.components.map(compChip)) : '—'],
           [t('admin.wiz.scope'), w.scope.length ? h('span', null, w.scope.map(function (id) { return h('span', { class: 'chip' }, t('easy.plan.' + id)); })) : '—'],
           [t('excl.title'), exclRows(w).length ? h('span', null, exclRows(w).map(function (e) { return h('span', { class: 'chip', text: e.glob }); })) : '—'],
+          [t('wiz.step.schedule'), schedSummary(w.schedule)],
         ]),
         h('div', { class: 'alert info' }, t('admin.wiz.notCovered')),
         toggle(t('wiz.runNow'), w.runNow, function (v) { w.runNow = v; }, 'wiz-run-now'));
@@ -799,7 +961,7 @@
             ? h.apply(null, ['button', { id: 'wiz-step-' + i, 'data-focus-fallback': 'wiz-next', type: 'button', class: 'stp-btn', onclick: function () { go(i); } }].concat(label))
             : h.apply(null, ['span', { class: 'stp-btn', 'aria-current': i === w.step ? 'step' : null }].concat(label)));
       }));
-      var body = k === 'source' ? sourceStep() : k === 'components' ? componentsStep() : k === 'scope' ? scopeStep() : reviewStep();
+      var body = k === 'source' ? sourceStep() : k === 'components' ? componentsStep() : k === 'scope' ? scopeStep() : k === 'schedule' ? scheduleStep() : reviewStep();
       var nav = h('div', { class: 'wiz-nav' },
         h('span', { class: 'grow' }),
         w.step > 0 ? btn(t('wiz.back'), function () { go(w.step - 1); }, { id: 'wiz-back', fallback: 'wiz-next' }) : null,
@@ -935,6 +1097,54 @@
     var prevState = null;
     var data = null, notFound = false, findings = null, findingsAt = null;
     var exEdit = null, exBusy = false, exErr = null, exCheck = null;
+    // The schedule card (§3.4): a draft while the form is open, and the state of the request.
+    var schedEdit = null, schedBusy = false, schedErr = null;
+    /** PUT the schedule (the server checks the values again); on success the page is read again. */
+    function schedPut(draft, toastKey) {
+      schedBusy = true; schedErr = null; draw();
+      apiS('PUT', '/api/projects/' + encodeURIComponent(id) + '/schedule', schedBody(draft)).then(function (r) {
+        schedBusy = false;
+        if (guard401(r)) return;
+        if (r.status === 200) { schedEdit = null; toast(t(toastKey), 'ok'); load(); return; }
+        schedErr = r.status === 400 ? t('admin.sched.errSave') : t('admin.errInternal');
+        draw();
+      });
+    }
+    function schedSave() {
+      var e = schedError(schedEdit);
+      if (e) { schedErr = e; draw(); return; }
+      schedPut(schedEdit, 'admin.sched.saved');
+    }
+    function schedToggle() {
+      var d = draftOf(data.schedule);
+      d.enabled = !d.enabled;
+      schedPut(d, d.enabled ? 'sched.resumedToast' : 'sched.pausedToast');
+    }
+    /** The schedule, its next scan, the last scheduled scan or the last time left out and why. */
+    function scheduleCard(sc) {
+      var d = draftOf(sc);
+      var manual = sc.kind === 'manual';
+      var rows = [[t('wiz.step.schedule'), h('span', null, schedSummary(d), !manual && !sc.enabled ? [' ', badge(t('sched.paused'), '')] : null)]];
+      if (!manual) {
+        rows.push([t('admin.sched.next'), sc.enabled && sc.nextRun ? fmtDate(sc.nextRun) : '—']);
+        rows.push([t('admin.sched.lastStarted'), sc.lastStarted ? fmtDate(sc.lastStarted) : '—']);
+        if (sc.lastSkipped) rows.push([t('admin.sched.lastSkipped'), t('admin.sched.skipLine', { when: fmtDate(sc.lastSkipped.due), reason: t('admin.sched.skip.' + sc.lastSkipped.reason) })]);
+      }
+      var body = schedEdit && !isView()
+        ? h('div', null, scheduleForm(schedEdit, 'sched-edit', draw),
+            schedErr ? h('div', { class: 'alert warn', role: 'alert' }, schedErr) : null,
+            h('div', { class: 'row' },
+              btn(t('admin.sched.save'), schedSave, { kind: 'primary', disabled: schedBusy, id: 'sched-save' }),
+              btn(t('common.cancel'), function () { schedEdit = null; schedErr = null; draw(); }, { id: 'sched-cancel', fallback: 'sched-edit' })))
+        : h('div', null, kv(rows),
+            !manual && !sc.enabled ? h('p', { class: 'help', text: t('admin.sched.pausedHelp') }) : null,
+            schedErr ? h('div', { class: 'alert warn', role: 'alert' }, schedErr) : null,
+            // A view-only admin changes nothing (§5): the schedule is shown, never edited.
+            isView() ? null : h('div', { class: 'row' },
+              btn(t('sched.edit'), function () { schedEdit = draftOf(sc); schedErr = null; draw(); }, { id: 'sched-edit', disabled: schedBusy }),
+              manual ? null : btn(sc.enabled ? t('admin.sched.pause') : t('admin.sched.resume'), schedToggle, { id: 'sched-toggle', disabled: schedBusy })));
+      return card(t('wiz.step.schedule'), body);
+    }
     // §10.9: fingerprints of the findings whose whole title is shown; kept across polls and draws.
     var openTitles = {};
     var titles = {
@@ -1022,7 +1232,9 @@
       if (!data) { wrap.appendChild(pageHead(id)); return; }
       var p = data.project, run = data.run;
       var busy = run && (run.state === 'queued' || run.state === 'running');
-      wrap.appendChild(pageHead(p.id, p.description || t('project.noDesc'), [btn(t('sched.runNow'), runNow, { kind: 'primary', disabled: busy, id: 'proj-run' })]));
+      wrap.appendChild(pageHead(p.id, p.description || t('project.noDesc'), isView() ? null : [btn(t('sched.runNow'), runNow, { kind: 'primary', disabled: busy, id: 'proj-run' })]));
+      // §3.5: the same staleness rule as the list of projects; it stands above everything else on the page.
+      if (data.staleness && data.staleness.stale) wrap.appendChild(h('div', { class: 'alert warn', id: 'stale-alert' }, staleText(data.staleness)));
       var res = data.results;
       var cov = res && res.coverage ? res.coverage : null;
       var ofRun = cov ? cov.ofRun : null;
@@ -1048,6 +1260,7 @@
       // Review of 2026-12-03: a report where no check finished has no numbers to show (all zeros read as "clean").
       if (data.results && data.results.reportAt !== null && !(cov && cov.outcome === 'none')) wrap.appendChild(sevTiles(data.results));
       if (data.results) wrap.appendChild(resultsCard(data.results, data.results.reportAt === findingsAt ? findings : null, run, titles));
+      if (data.schedule) wrap.appendChild(scheduleCard(data.schedule));
       // §10.6 P2-5: source, components and checks under one title.
       wrap.appendChild(card(t('admin.project.what'), h('div', null,
         kv([[t('admin.wiz.source'), code(p.source.kind === 'url' ? p.source.url : p.source.path)],
@@ -1067,7 +1280,8 @@
             h('span', { class: 'grow' }),
             btn(t('common.remove'), function () { exEdit = exEdit.filter(function (x) { return x !== e; }); draw(); }, { kind: 'small danger', id: 'excl-' + i + '-remove', fallback: 'excl-add' })));
       });
-      wrap.appendChild(card(t('excl.title'), h('div', null,
+      // A view-only admin changes no project setting (the server answers 409 view_only), so the card is not drawn.
+      if (!isView()) wrap.appendChild(card(t('excl.title'), h('div', null,
         h('p', { class: 'help', text: t('excl.help') }),
         // §10.6 P2-3: only when something was left out.
         data.results && data.results.reportAt !== null && data.results.excluded > 0 ? h('p', { class: 'help', text: t('results.excluded', { n: fmtNum(data.results.excluded) }) }) : null,
@@ -1108,7 +1322,10 @@
     clearTimeout(pollTimer);
     navOpen = false;
     if (r === 'projects') { setTitle(t('projects.title')); root.replaceChildren(shell('projects', screenProjects())); focusHead(); return; }
+    if (r === 'projects/new' && isView()) { location.hash = '#/projects'; return; }
     if (r === 'projects/new') { setTitle(t('wiz.title')); root.replaceChildren(shell('projects', screenWizard())); focusHead(); return; }
+    var ex = /^external\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})$/.exec(r);
+    if (ex && S.session.external) { setTitle(ex[1]); root.replaceChildren(shell('projects', screenExternal(ex[1]))); focusHead(); return; }
     var m = /^projects\/([a-z0-9][a-z0-9-]{1,40})$/.exec(r);
     if (m) { setTitle(m[1]); root.replaceChildren(shell('projects', screenProject(m[1]))); focusHead(); return; }
     location.hash = '#/projects';

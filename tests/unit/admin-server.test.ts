@@ -73,10 +73,11 @@ describe('admin server', () => {
     expect(statSync(join(dir, 'state', 'admin')).mode & 0o777).toBe(0o700);
   });
 
-  it('/healthz answers 200 ok with no data', async () => {
+  it('/healthz answers 200 JSON with the scheduler tick age and no project data (§3.6)', async () => {
     const r = await call(admin.port, '/healthz');
     expect(r.status).toBe(200);
-    expect(r.body).toBe('ok');
+    expect(r.headers['content-type']).toMatch(/^application\/json/);
+    expect(JSON.parse(r.body)).toEqual({ ok: true, schedulerTickAgeSeconds: expect.any(Number) });
     expect(r.headers['cache-control']).toBe('no-store');
   });
 

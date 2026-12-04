@@ -23,8 +23,22 @@ import {
   type ProjectRecord,
   type ProjectSource,
 } from './projects.js';
-import { ChildProcessLauncher, cleanupStaleRuns, type RunStatus, type ScanLauncher } from './launch.js';
+import { ChildProcessLauncher, DEFAULT_KEEP_RUNS, cleanupStaleRuns, type RunStatus, type ScanLauncher } from './launch.js';
+import { validateScheduleInput } from './schedule.js';
+import { DEFAULT_MAX_PARALLEL, Scheduler } from './scheduler.js';
+import { healthResponse, scheduleView, stalenessOf } from './schedule-view.js';
 import { acquireServiceLock, type ServiceLockOptions } from './instance.js';
+import { DEFAULT_EXTERNAL_PREFIX, ExternalStore } from './external.js';
+import {
+  VIEW_MODE_BLOCKED,
+  ViewOnlyLauncher,
+  clientAddress,
+  parseAdminMode,
+  parseAllowedHosts,
+  parseTrustedProxy,
+  remoteAccessError,
+  type AdminMode,
+} from './mode.js';
 import {
   DEFAULT_SCAN_ROOT,
   checkPathSource,
@@ -54,6 +68,10 @@ export interface AdminApp {
   resolver: Resolver;
   cloneOptions?: DetectCloneOptions;
   detectLimiter: Semaphore;
+  /** The timer that starts scheduled scans (docs/specs/admin-schedule-and-external-store.md §3.2). */
+  scheduler?: Scheduler;
+  /** Part A: results of scans that ran elsewhere; absent unless SECPATROL_ADMIN_EXTERNAL_STORE is set. */
+  external?: ExternalStore;
 }
 
 /** Sent on every response (§4 Headers). */
@@ -74,7 +92,7 @@ const ALLOWED_HOSTNAMES = new Set(['localhost', '127.0.0.1']);
  * Host header check (§4): only `localhost` and `127.0.0.1`, with any port or none. Anything else,
  * including a missing header, is refused, which stops DNS rebinding from reaching the service.
  */
-export function isAllowedHost(host: string | undefined): boolean {
+export function isAllowedHost(host: string | undefined, extraHosts: readonly string[] = []): boolean {
   if (typeof host !== 'string' || host.length === 0 || host.length > 255) return false;
   const m = /^([^:]+)(?::(\d{1,5}))?$/.exec(host.toLowerCase());
   if (!m || !m[1]) return false;
@@ -82,7 +100,7 @@ export function isAllowedHost(host: string | undefined): boolean {
     const port = Number(m[2]);
     if (port < 1 || port > 65535) return false;
   }
-  return ALLOWED_HOSTNAMES.has(m[1]);
+  return ALLOWED_HOSTNAMES.has(m[1]) || extraHosts.includes(m[1]);
 }
 
 /**
@@ -109,10 +127,12 @@ export interface RouteContext {
   params: Record<string, string>;
   /** Null only for a handler built without one (tests of the auth routes). */
   app: AdminApp | null;
+  /** SECPATROL_ADMIN_MODE: `view` runs no scanner (Part R). */
+  mode: AdminMode;
 }
 
 export interface Route {
-  method: 'GET' | 'POST' | 'PATCH';
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT';
   /** Path template (`/api/projects/:id`); also what the access log writes. A `:name` segment matches one segment. */
   path: string;
   auth: RouteAuth;
@@ -157,14 +177,14 @@ export function cookieHeader(name: string, value: string, opts: { secure: boolea
 }
 
 /** G-5: the `Origin`, or without it the `Referer`, must name an allowed host. Neither → refused. */
-export function isAllowedOrigin(headers: IncomingMessage['headers']): boolean {
+export function isAllowedOrigin(headers: IncomingMessage['headers'], extraHosts: readonly string[] = []): boolean {
   const origin = typeof headers.origin === 'string' ? headers.origin : undefined;
   const referer = typeof headers.referer === 'string' ? headers.referer : undefined;
   const value = origin ?? referer;
   if (!value) return false;
   try {
     const u = new URL(value);
-    return (u.protocol === 'http:' || u.protocol === 'https:') && u.username === '' && u.password === '' && isAllowedHost(u.host);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && u.username === '' && u.password === '' && isAllowedHost(u.host, extraHosts);
   } catch {
     return false;
   }
@@ -276,7 +296,7 @@ async function handleLogout(ctx: RouteContext): Promise<void> {
 
 function handleSession(ctx: RouteContext): void {
   const s = ctx.session!;
-  sendJson(ctx.res, 200, { user: s.user, csrf: s.csrf, version: ctx.version });
+  sendJson(ctx.res, 200, { user: s.user, csrf: s.csrf, version: ctx.version, mode: ctx.mode, external: ctx.app?.external !== undefined });
 }
 
 // ---------------------------------------------------------------- projects, detection, runs (m21, m22)
@@ -304,6 +324,12 @@ async function checkSource(app: AdminApp, raw: unknown): Promise<CheckedSource> 
 function projectView(p: ProjectRecord): Record<string, unknown> {
   const source = p.source.kind === 'path' ? { kind: 'path', path: p.source.path } : { kind: 'url', url: p.source.url };
   return { id: p.id, description: p.description, source, components: p.components, scope: p.scope, scanners: p.scanners, excludePaths: p.excludePaths ?? [], createdAt: p.createdAt };
+}
+
+/** Schedule and staleness of a project (§3.4, §3.5) for the list and the project page. */
+function scheduleParts(ctx: RouteContext, app: AdminApp, p: ProjectRecord): Record<string, unknown> {
+  const now = ctx.auth.now();
+  return { schedule: scheduleView(p, app.scheduler ?? null, now), staleness: stalenessOf(ctx.auth.stateDir, p, now) };
 }
 
 async function handleDetect(ctx: RouteContext): Promise<void> {
@@ -353,7 +379,7 @@ async function handleListProjects(ctx: RouteContext): Promise<void> {
     const cov = r.summary.coverage;
     // null = no report yet (shown as "—"), so "0 open" always means a scan found nothing open.
     // outcome: the same value as the project page, or null when the report is not the latest run's.
-    out.push({ ...projectView(p), run, open: r.summary.reportAt === null ? null : r.summary.open, outcome: cov.ofRun === null ? null : cov.outcome });
+    out.push({ ...projectView(p), ...scheduleParts(ctx, app, p), run, open: r.summary.reportAt === null ? null : r.summary.open, outcome: cov.ofRun === null ? null : cov.outcome });
   }
   sendJson(ctx.res, 200, { projects: out });
 }
@@ -382,7 +408,16 @@ async function handleCreateProject(ctx: RouteContext): Promise<void> {
     sendJson(ctx.res, 409, { error: 'detection_expired' });
     return;
   }
-  const r = await app.projects.create(v.value, source, facts);
+  // Absent `schedule`: manual only (the API of before schedules). The wizard sends its step's choice.
+  let schedule: ReturnType<typeof validateScheduleInput> | null = null;
+  if (body.schedule !== undefined && body.schedule !== null) {
+    schedule = validateScheduleInput(body.schedule);
+    if (!schedule.ok) {
+      sendJson(ctx.res, 400, { error: 'invalid_schedule', fields: schedule.fields });
+      return;
+    }
+  }
+  const r = await app.projects.create(v.value, source, facts, schedule && schedule.ok ? schedule.value : undefined);
   if (!r.ok) {
     if (r.error === 'exists') sendJson(ctx.res, 409, { error: 'exists' });
     else sendJson(ctx.res, 500, { error: r.error });
@@ -390,7 +425,7 @@ async function handleCreateProject(ctx: RouteContext): Promise<void> {
   }
   const actor = ctx.session!.userId;
   appendAudit(ctx.auth.stateDir, actor, 'project.created', r.project.id, ctx.auth.now());
-  const run = body.runNow === true ? await app.launcher.start(r.project.id, actor) : null;
+  const run = body.runNow === true ? await app.launcher.start(r.project.id, { actor }) : null;
   sendJson(ctx.res, 201, { id: r.project.id, run });
 }
 
@@ -436,7 +471,39 @@ async function handleGetProject(ctx: RouteContext): Promise<void> {
   const app = appOf(ctx);
   const p = projectParam(ctx, app);
   const run = await app.launcher.status(p.id);
-  sendJson(ctx.res, 200, { project: projectView(p), run, results: resultsOf(ctx, p, run).summary });
+  sendJson(ctx.res, 200, { project: projectView(p), ...scheduleParts(ctx, app, p), run, results: resultsOf(ctx, p, run).summary });
+}
+
+/** §3.4: the schedule and its state (next run, last scheduled run or skip). */
+async function handleGetSchedule(ctx: RouteContext): Promise<void> {
+  const app = appOf(ctx);
+  const p = projectParam(ctx, app);
+  sendJson(ctx.res, 200, scheduleParts(ctx, app, p));
+}
+
+/**
+ * §3.4: replaces the schedule of a project. Bad values answer 400 `invalid_schedule` with the field names. The
+ * handler writes the settings only; the scheduler's own loop owns the state file (§3.1) and is told about the change.
+ */
+async function handlePutSchedule(ctx: RouteContext): Promise<void> {
+  const app = appOf(ctx);
+  const p = projectParam(ctx, app);
+  const body = await readJsonBody(ctx.req);
+  const v = validateScheduleInput(body);
+  if (!v.ok) {
+    sendJson(ctx.res, 400, { error: 'invalid_schedule', fields: v.fields });
+    return;
+  }
+  const r = await app.projects.setSchedule(p.id, v.value);
+  if (!r.ok) {
+    sendJson(ctx.res, 404, { error: 'not_found' });
+    return;
+  }
+  if (r.change !== 'none') {
+    app.scheduler?.settingsChanged(p.id);
+    appendAudit(ctx.auth.stateDir, ctx.session!.userId, `schedule.${r.change}` as const, p.id, ctx.auth.now());
+  }
+  sendJson(ctx.res, 200, scheduleParts(ctx, app, r.project));
 }
 
 /** The project's findings, each with its new/existing mark (§6; no filters in this version). */
@@ -450,9 +517,31 @@ async function handleGetFindings(ctx: RouteContext): Promise<void> {
 async function handleStartRun(ctx: RouteContext): Promise<void> {
   const app = appOf(ctx);
   const p = projectParam(ctx, app);
-  const r = await app.launcher.start(p.id, ctx.session!.userId);
+  const r = await app.launcher.start(p.id, { actor: ctx.session!.userId });
   if ('skipped' in r) sendJson(ctx.res, 409, { error: r.skipped });
   else sendJson(ctx.res, 202, { runId: r.runId });
+}
+
+// ---------------------------------------------------------------- results of scans that ran elsewhere (Part A, §4.3)
+
+function externalOf(ctx: RouteContext): ExternalStore {
+  const ext = appOf(ctx).external;
+  if (!ext) throw new HttpError(404, 'not_found');
+  return ext;
+}
+
+/** The list of external profiles. They live in their own id space: nothing here touches a UI project. */
+function handleListExternal(ctx: RouteContext): void {
+  const ext = externalOf(ctx);
+  const profiles = ext.list();
+  sendJson(ctx.res, 200, { available: ext.available, profiles });
+}
+
+function handleGetExternal(ctx: RouteContext): void {
+  const ext = externalOf(ctx);
+  const d = ext.get(ctx.params.profile ?? '');
+  if (!d) throw new HttpError(404, 'not_found');
+  sendJson(ctx.res, 200, { profile: d.profile, summary: d.summary, findings: d.findings });
 }
 
 /** Every route the server answers. Static assets need no session and carry no data (§6). */
@@ -465,7 +554,16 @@ export const ROUTES: readonly Route[] = [
     method: 'GET',
     path: '/healthz',
     auth: 'none',
-    handle: ({ res }) => send(res, 200, 'text/plain; charset=utf-8', 'ok', { 'Cache-Control': 'no-store' }),
+    // §3.6: JSON. A view-only admin has no scheduler and answers a fixed body; in full mode 200 while the
+    // scheduler timer is alive, 503 when it stalled or a schedule state write keeps failing.
+    handle: ({ res, app, mode }) => {
+      if (mode === 'view') {
+        sendJson(res, 200, { ok: true, mode: 'view' });
+        return;
+      }
+      const h = healthResponse(app?.scheduler ?? null);
+      sendJson(res, h.status, h.body);
+    },
   },
   { method: 'GET', path: '/api/setup', auth: 'none', handle: handleGetSetup },
   { method: 'POST', path: '/api/setup', auth: 'login', handle: handlePostSetup },
@@ -479,6 +577,10 @@ export const ROUTES: readonly Route[] = [
   { method: 'PATCH', path: '/api/projects/:id', auth: 'session', handle: handlePatchProject },
   { method: 'GET', path: '/api/projects/:id/findings', auth: 'session', handle: handleGetFindings },
   { method: 'POST', path: '/api/projects/:id/runs', auth: 'session', handle: handleStartRun },
+  { method: 'GET', path: '/api/projects/:id/schedule', auth: 'session', handle: handleGetSchedule },
+  { method: 'PUT', path: '/api/projects/:id/schedule', auth: 'session', handle: handlePutSchedule },
+  { method: 'GET', path: '/api/external', auth: 'session', handle: handleListExternal },
+  { method: 'GET', path: '/api/external/:profile', auth: 'session', handle: handleGetExternal },
 ];
 
 /** Matches a route template against a path; returns the `:name` values, or null. */
@@ -510,6 +612,12 @@ export interface AdminHandlerOptions {
   now?: () => number;
   /** Adds `Secure` to the cookies (SECPATROL_ADMIN_SECURE_COOKIE=1). */
   secureCookie?: boolean;
+  /** `view`: routes that start or change scans answer 409 `view_only` (default `full`). */
+  mode?: AdminMode;
+  /** SECPATROL_ADMIN_ALLOWED_HOSTS: host names accepted besides localhost and 127.0.0.1. */
+  allowedHosts?: readonly string[];
+  /** SECPATROL_ADMIN_TRUSTED_PROXY: the one address whose X-Forwarded-For is used as the rate-limit key. */
+  trustedProxy?: string | null;
 }
 
 function notFound(res: ServerResponse, isApi: boolean): void {
@@ -522,6 +630,9 @@ export function createAdminHandler(opts: AdminHandlerOptions): (req: IncomingMes
   const secureCookie = opts.secureCookie ?? false;
   const log = opts.log ?? ((line: string) => process.stdout.write(line + '\n'));
   const now = opts.now ?? (() => Date.now());
+  const mode = opts.mode ?? 'full';
+  const extraHosts = opts.allowedHosts ?? [];
+  const trustedProxy = opts.trustedProxy ?? null;
 
   return async (req, res) => {
     const started = now();
@@ -532,7 +643,7 @@ export function createAdminHandler(opts: AdminHandlerOptions): (req: IncomingMes
       log(`${req.method ?? '-'} ${template} ${res.statusCode} ${Math.max(0, now() - started)}ms`);
     });
     try {
-      if (!isAllowedHost(req.headers.host)) {
+      if (!isAllowedHost(req.headers.host, extraHosts)) {
         send(res, 421, 'text/plain; charset=utf-8', 'misdirected request', { 'Cache-Control': 'no-store' });
         return;
       }
@@ -568,16 +679,17 @@ export function createAdminHandler(opts: AdminHandlerOptions): (req: IncomingMes
         req,
         res,
         auth: opts.auth,
-        client: req.socket.remoteAddress ?? '-',
+        client: clientAddress(req.socket.remoteAddress, req.headers['x-forwarded-for'], trustedProxy),
         session: null,
         cookies: parseCookies(req.headers.cookie),
         secureCookie,
         version: ADMIN_VERSION,
         params: matchRoute(route.path, pathname) ?? {},
         app: opts.app ?? null,
+        mode,
       };
       const changes = route.method !== 'GET';
-      if (changes && !isAllowedOrigin(req.headers)) {
+      if (changes && !isAllowedOrigin(req.headers, extraHosts)) {
         sendJson(res, 403, { error: 'csrf' });
         return;
       }
@@ -595,6 +707,11 @@ export function createAdminHandler(opts: AdminHandlerOptions): (req: IncomingMes
           sendJson(res, 403, { error: 'csrf' });
           return;
         }
+      }
+      // Part R: a view-only admin starts and changes no scan (the check stands after the session and CSRF checks).
+      if (mode === 'view' && VIEW_MODE_BLOCKED.has(`${route.method} ${route.path}`)) {
+        sendJson(res, 409, { error: 'view_only' });
+        return;
       }
       await route.handle(ctx);
     } catch (e) {
@@ -646,6 +763,22 @@ export interface StartAdminOptions {
   parentEnv?: NodeJS.ProcessEnv;
   /** Tests: shorter heartbeat and stale times of the service lock. */
   serviceLock?: ServiceLockOptions;
+  /** The scheduler (§3.2): tick length and parallel scans; defaults 30 s and SECPATROL_ADMIN_MAX_PARALLEL (2). */
+  scheduler?: { tickMs?: number; maxParallel?: number };
+  /** Run records kept per project (default SECPATROL_ADMIN_KEEP_RUNS, 30). */
+  keepRuns?: number;
+  /** Part R / Part A: each defaults to its environment variable (the service reads them; tests pass them). */
+  mode?: AdminMode;
+  allowedHosts?: readonly string[];
+  trustedProxy?: string | null;
+  externalStore?: string;
+  externalPrefix?: string;
+}
+
+/** A positive integer from an environment variable, or the default. */
+function envCount(name: string, fallback: number): number {
+  const n = Number(process.env[name]);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
 }
 
 export interface StartedAdmin {
@@ -669,19 +802,46 @@ export function createAdminServer(opts: AdminHandlerOptions): Server {
 /** Prepares <state>/admin/, then listens. Resolves once the port is bound. */
 export async function startAdmin(opts: StartAdminOptions): Promise<StartedAdmin> {
   const log = opts.log ?? ((line: string) => process.stdout.write(line + '\n'));
+  // Part R: the configuration is checked first; a refused one writes nothing and takes no lock.
+  const conf = resolveRemoteConfig(opts);
   ensureAdminStateDir(opts.stateDir);
   // One service per state dir: the startup cleanup below removes run locks, which is only safe when no
   // other admin is using the same state dir (G-9, G-12).
   const lock = await acquireServiceLock(opts.stateDir, opts.serviceLock);
   try {
-    return await startLocked(opts, log, lock.release);
+    return await startLocked(opts, log, lock.release, conf);
   } catch (e) {
     lock.release();
     throw e;
   }
 }
 
-async function startLocked(opts: StartAdminOptions, log: (line: string) => void, releaseLock: () => void): Promise<StartedAdmin> {
+/** Mode, allowed hosts, trusted proxy and cookie flag, from the options or the environment; throws a fixed message when refused (S-9). */
+export function resolveRemoteConfig(opts: StartAdminOptions): { mode: AdminMode; allowedHosts: string[]; trustedProxy: string | null; secureCookie: boolean } {
+  const env = opts.parentEnv ?? process.env;
+  const mode = opts.mode ?? parseAdminMode(env.SECPATROL_ADMIN_MODE);
+  if (mode === null) throw new Error('SECPATROL_ADMIN_MODE must be "full" or "view"');
+  const hosts = opts.allowedHosts !== undefined ? [...opts.allowedHosts] : parseAllowedHosts(env.SECPATROL_ADMIN_ALLOWED_HOSTS);
+  if (hosts === null) throw new Error('SECPATROL_ADMIN_ALLOWED_HOSTS must be comma-separated host names (no ports, no wildcards)');
+  let trustedProxy: string | null;
+  if (opts.trustedProxy !== undefined) trustedProxy = opts.trustedProxy;
+  else {
+    const t = parseTrustedProxy(env.SECPATROL_ADMIN_TRUSTED_PROXY);
+    if (t === null) throw new Error('SECPATROL_ADMIN_TRUSTED_PROXY must be one IP address');
+    trustedProxy = t ?? null;
+  }
+  const secureCookie = opts.secureCookie ?? env.SECPATROL_ADMIN_SECURE_COOKIE === '1';
+  const refused = remoteAccessError({ mode, allowedHosts: hosts, secureCookie });
+  if (refused !== null) throw new Error(refused);
+  return { mode, allowedHosts: hosts, trustedProxy, secureCookie };
+}
+
+async function startLocked(
+  opts: StartAdminOptions,
+  log: (line: string) => void,
+  releaseLock: () => void,
+  conf: ReturnType<typeof resolveRemoteConfig>,
+): Promise<StartedAdmin> {
   const reserved = reservedProfileNames(opts.cliConfigPath ?? DEFAULT_CLI_CONFIG);
   if (reserved.length > 0) {
     log(
@@ -705,6 +865,10 @@ async function startLocked(opts: StartAdminOptions, log: (line: string) => void,
   const restarted = cleanupStaleRuns(opts.stateDir, (opts.now ?? Date.now)());
   if (restarted > 0) log(`marked ${restarted} unfinished run(s) of the previous start as failed (admin_restarted)`);
   const projects = new ProjectStore(opts.stateDir, opts.now);
+  const penv = opts.parentEnv ?? process.env;
+  const externalDir = opts.externalStore ?? ((penv.SECPATROL_ADMIN_EXTERNAL_STORE ?? '') || undefined);
+  const externalPrefix = opts.externalPrefix ?? ((penv.SECPATROL_ADMIN_EXTERNAL_PREFIX ?? '') || DEFAULT_EXTERNAL_PREFIX);
+  if (conf.mode === 'view') log('view mode: no scanner and no scheduler run in this admin');
   const resolver = opts.resolver ?? systemResolver;
   const scanRoot = opts.scanRoot ?? DEFAULT_SCAN_ROOT;
   const app: AdminApp = {
@@ -714,9 +878,10 @@ async function startLocked(opts: StartAdminOptions, log: (line: string) => void,
     resolver,
     detectLimiter: new Semaphore(MAX_CONCURRENT_DETECTIONS),
     ...(opts.cloneOptions ? { cloneOptions: opts.cloneOptions } : {}),
+    ...(externalDir ? { external: new ExternalStore({ dir: externalDir, prefix: externalPrefix, ...(opts.now ? { now: opts.now } : {}) }) } : {}),
     launcher:
       opts.launcher ??
-      new ChildProcessLauncher({
+      (conf.mode === 'view' ? new ViewOnlyLauncher(opts.stateDir) : new ChildProcessLauncher({
         stateDir: opts.stateDir,
         outRoot: resolve(opts.outRoot ?? process.env.SECSCAN_OUT_DIR ?? './secscan-out'),
         scanRoot,
@@ -725,14 +890,29 @@ async function startLocked(opts: StartAdminOptions, log: (line: string) => void,
         ...(opts.cliPath ? { cliPath: opts.cliPath } : {}),
         ...(opts.parentEnv ? { parentEnv: opts.parentEnv } : {}),
         ...(opts.now ? { now: opts.now } : {}),
-      }),
+        keepRuns: opts.keepRuns ?? envCount('SECPATROL_ADMIN_KEEP_RUNS', DEFAULT_KEEP_RUNS),
+      })),
   };
+  // §3.2: after the G-12 clean-up above. The timer is unref'd and stopped in close(). A view-only admin (§5) has none.
+  const scheduler = conf.mode === 'view' ? null : new Scheduler({
+    stateDir: opts.stateDir,
+    launcher: app.launcher,
+    projects,
+    log,
+    maxParallel: opts.scheduler?.maxParallel ?? envCount('SECPATROL_ADMIN_MAX_PARALLEL', DEFAULT_MAX_PARALLEL),
+    ...(opts.scheduler?.tickMs ? { tickMs: opts.scheduler.tickMs } : {}),
+    ...(opts.now ? { now: opts.now } : {}),
+  });
+  if (scheduler) app.scheduler = scheduler;
   const server = createAdminServer({
     auth,
     app,
     log,
     ...(opts.now ? { now: opts.now } : {}),
-    secureCookie: opts.secureCookie ?? process.env.SECPATROL_ADMIN_SECURE_COOKIE === '1',
+    secureCookie: conf.secureCookie,
+    mode: conf.mode,
+    allowedHosts: conf.allowedHosts,
+    trustedProxy: conf.trustedProxy,
   });
   await new Promise<void>((resolveListen, rejectListen) => {
     server.once('error', rejectListen);
@@ -741,6 +921,16 @@ async function startLocked(opts: StartAdminOptions, log: (line: string) => void,
       resolveListen();
     });
   });
+  // The scheduler starts only once the port is bound: a start that fails to listen has started no scan, so
+  // releasing the service lock cannot leave a scan running behind the next start's clean-up (G-9, G-12).
+  try {
+    scheduler?.start();
+  } catch (e) {
+    // A failed start leaves no open port behind the released service lock.
+    scheduler?.stop();
+    await new Promise<void>((done) => server.close(() => done()));
+    throw e;
+  }
   const addr = server.address();
   const port = typeof addr === 'object' && addr ? addr.port : opts.port;
   log(`secscan admin listening on ${opts.host}:${port}`);
@@ -752,6 +942,7 @@ async function startLocked(opts: StartAdminOptions, log: (line: string) => void,
     close: async () => {
       // Scans first: a run left alive after the service lock is released would lose its lock to the
       // next start's cleanup and let the same project run twice (G-9, G-12).
+      scheduler?.stop();
       await app.launcher.stopAll?.();
       await new Promise<void>((resolveClose) => {
         server.close(() => resolveClose());

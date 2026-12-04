@@ -1,0 +1,77 @@
+# Show the results of scans that ran elsewhere (CI, other machines) in the admin UI, read-only.
+# docs/specs/admin-schedule-and-external-store.md §4.2. Use it together with compose.yaml:
+#
+#   export SECPATROL_REPORTS_REPO=acme/scan-results      # owner/name on github.com
+#   export SECPATROL_REPORTS_TOKEN=...                        # a read-only token for that repository (private repos)
+#   docker compose -f docker/compose.yaml -f docker/compose.external-store.yaml up -d admin store-sync
+#
+# store-sync copies the profiles of the git store into the volume `external-store` every
+# SECPATROL_STORE_SYNC_MINUTES (default 30) with `secscan store pull`. The admin mounts the volume
+# read-only. The git token is given to store-sync ONLY: the admin never sees it.
+# tests/unit/admin-compose-overrides.test.ts checks both rules.
+#
+#   SECPATROL_REPORTS_REPO         owner/name of the store repository (required)
+#   SECPATROL_REPORTS_BRANCH       a branch holding profiles (default main; set it empty to use only the globs)
+#   SECPATROL_REPORTS_BRANCHES     comma-separated globs of more branches, e.g. state-*
+#   SECPATROL_REPORTS_PATH_PREFIX  directory of the profiles inside the repository (default secpatrol)
+#   SECPATROL_REPORTS_TOKEN        git token (never put in a file that is committed)
+#   SECPATROL_STORE_SYNC_MINUTES   minutes between pulls (default 30)
+
+services:
+  store-sync:
+    image: ${SECPATROL_IMAGE:-ghcr.io/earthlinknetwork/secpatrol:main}
+    platform: linux/amd64
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    init: true
+    read_only: true
+    user: "10001:10001"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        [ -n "$$SECPATROL_REPORTS_REPO" ] || { echo "store-sync: set SECPATROL_REPORTS_REPO (owner/name)" >&2; exit 2; }
+        case "$$SECPATROL_STORE_SYNC_MINUTES" in ''|*[!0-9]*|0) echo "store-sync: SECPATROL_STORE_SYNC_MINUTES must be a positive number" >&2; exit 2;; esac
+        while true; do
+          set --
+          [ -n "$$SECPATROL_REPORTS_BRANCH" ] && set -- "$$@" --branch "$$SECPATROL_REPORTS_BRANCH"
+          OLDIFS=$$IFS; IFS=,
+          for g in $$SECPATROL_REPORTS_BRANCHES; do [ -n "$$g" ] && set -- "$$@" --branches "$$g"; done
+          IFS=$$OLDIFS
+          node /app/dist/cli.js store pull --repo "$$SECPATROL_REPORTS_REPO" --out /external-store --path-prefix "$$SECPATROL_REPORTS_PATH_PREFIX" "$$@"
+          rc=$$?
+          echo "store-sync: pull finished with exit $$rc; next one in $$SECPATROL_STORE_SYNC_MINUTES minute(s)"
+          sleep $$((SECPATROL_STORE_SYNC_MINUTES * 60))
+        done
+    environment:
+      SECPATROL_REPORTS_REPO: ${SECPATROL_REPORTS_REPO:-}
+      SECPATROL_REPORTS_BRANCH: ${SECPATROL_REPORTS_BRANCH-main}
+      SECPATROL_REPORTS_BRANCHES: ${SECPATROL_REPORTS_BRANCHES:-}
+      SECPATROL_REPORTS_PATH_PREFIX: ${SECPATROL_REPORTS_PATH_PREFIX:-secpatrol}
+      SECPATROL_REPORTS_TOKEN: ${SECPATROL_REPORTS_TOKEN:-}
+      SECPATROL_STORE_SYNC_MINUTES: ${SECPATROL_STORE_SYNC_MINUTES:-30}
+    volumes:
+      - external-store:/external-store
+    tmpfs:
+      # The clone of the store lives here for one pull; a size cap keeps a huge repository from filling the RAM.
+      - /tmp:size=${SECPATROL_STORE_SYNC_TMP_SIZE:-2g}
+    # The default network: it needs outbound https to github.com, as the `secscan` service does for its git store.
+    # It never joins admin-net.
+
+  admin:
+    # Only what this override adds to the admin: a read-only mount and the two paths it reads.
+    depends_on:
+      - store-sync
+    environment:
+      SECPATROL_ADMIN_EXTERNAL_STORE: /external-store/current
+      # The same value store-sync pulls with, so the two sides never differ.
+      SECPATROL_ADMIN_EXTERNAL_PREFIX: ${SECPATROL_REPORTS_PATH_PREFIX:-secpatrol}
+    volumes:
+      - external-store:/external-store:ro
+
+volumes:
+  external-store:
