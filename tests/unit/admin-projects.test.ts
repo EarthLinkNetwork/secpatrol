@@ -79,11 +79,11 @@ describe('project config', () => {
   it('maps the scope rows to scanners; npm_audit only with a lockfile', () => {
     expect(scannersForScope(['codeBugs'], LOCK)).toEqual(['semgrep']);
     expect(scannersForScope(['leaks'], LOCK)).toEqual(['gitleaks']);
-    expect(scannersForScope(['parts'], LOCK)).toEqual(['npm_audit', 'trivy_fs']);
-    expect(scannersForScope(['parts'], NO_LOCK)).toEqual(['trivy_fs']);
-    expect(scannersForScope(['parts'], { ...LOCK, npmLockfile: false })).toEqual(['trivy_fs']);
-    expect(scannersForScope(['infraCode'], LOCK)).toEqual(['zizmor', 'checkov', 'trivy_config']);
-    expect(scannersForScope(['infraCode', 'codeBugs', 'leaks', 'parts'], LOCK)).toEqual(['npm_audit', 'semgrep', 'gitleaks', 'trivy_fs', 'zizmor', 'checkov', 'trivy_config']);
+    expect(scannersForScope(['parts'], LOCK)).toEqual(['npm_audit', 'trivy_fs', 'osv_scanner']);
+    expect(scannersForScope(['parts'], NO_LOCK)).toEqual(['trivy_fs', 'osv_scanner']);
+    expect(scannersForScope(['parts'], { ...LOCK, npmLockfile: false })).toEqual(['trivy_fs', 'osv_scanner']);
+    expect(scannersForScope(['infraCode'], LOCK)).toEqual(['zizmor', 'checkov', 'trivy_config', 'install_guard']);
+    expect(scannersForScope(['infraCode', 'codeBugs', 'leaks', 'parts'], LOCK)).toEqual(['npm_audit', 'semgrep', 'gitleaks', 'trivy_fs', 'zizmor', 'checkov', 'trivy_config', 'osv_scanner', 'install_guard']);
     // §10.7: gitleaks reads the git history, so a folder whose history cannot be read leaves it out.
     expect(scannersForScope(['leaks'], { ...LOCK, gitRepo: false })).toEqual([]);
     expect(scannersForScope(['leaks', 'codeBugs'], { ...LOCK, gitRepo: false })).toEqual(['semgrep']);
@@ -138,7 +138,7 @@ describe('ProjectStore', () => {
   it('§10.7: saves the two facts the project page reads (gitRepo, npmLockfile) in the record', async () => {
     const store = new ProjectStore(dir);
     const r = await store.create({ ...input, scope: ['leaks', 'parts'] }, source, { ...NO_LOCK, gitRepo: false, githubWorkflows: true });
-    expect(r).toMatchObject({ ok: true, project: { scanners: ['trivy_fs'], facts: { gitRepo: false, npmLockfile: false } } });
+    expect(r).toMatchObject({ ok: true, project: { scanners: ['trivy_fs', 'osv_scanner'], facts: { gitRepo: false, npmLockfile: false } } });
     const saved = JSON.parse(readFileSync(projectFiles(dir, 'acme-shop').json, 'utf8')) as Record<string, unknown>;
     expect(saved.facts).toEqual({ gitRepo: false, npmLockfile: false });
   });

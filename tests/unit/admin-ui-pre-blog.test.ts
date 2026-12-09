@@ -153,7 +153,7 @@ describe('texts of §10.4, §10.6, §10.7, §10.8 and §10.9', () => {
   const mockJa: Record<string, string> = {
     'easy.plan.codeBugsHelp': 'SQL インジェクションや危ないファイルの扱いなど。',
     'easy.plan.leaksHelp': '過去のコミットも含めて探します。',
-    'easy.plan.infraCodeHelp': 'Terraform・Docker・CI のワークフローがあれば検査します。',
+    'easy.plan.infraCodeHelp': 'Terraform・Docker・CI のワークフローがあれば検査します。CI が部品を safe-chain を通して入れているかも見ます。',
     'excl.title': '検査結果から除外するフォルダ',
     'excl.help': 'ここに書いたフォルダの検出結果は、未解決の数にも通知にも入りません。報告には件数つきで残ります。試験用のデータ・教材・ほかの人のコードを取り込んだフォルダに使います。',
     'excl.glob': 'フォルダの指定（glob）',

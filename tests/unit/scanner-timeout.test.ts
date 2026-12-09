@@ -11,7 +11,7 @@ import { DEFAULT_PATH_SCANNER_TIMEOUT_MS, realExecutor } from '../../src/core/ex
 import { emptyState } from '../../src/core/state.js';
 import { runScan, type ScanExecutor } from '../../src/core/pipeline.js';
 
-const OFF = ['gitleaks', 'trivy_fs', 'npm_audit', 'zizmor', 'checkov', 'trivy_config', 'terraformer', 'prowler', 'zap', 'nuclei', 'strix', 'hexstrike'];
+const OFF = ['gitleaks', 'trivy_fs', 'npm_audit', 'zizmor', 'checkov', 'trivy_config', 'osv_scanner', 'install_guard', 'terraformer', 'prowler', 'zap', 'nuclei', 'strix', 'hexstrike'];
 
 function semgrepProfile(): Profile {
   const yaml =

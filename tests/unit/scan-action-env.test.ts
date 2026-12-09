@@ -144,6 +144,14 @@ describe('scan action "run secscan" step (env whitelist, direct mode)', () => {
     expect(argv).toEqual([join(base, 'artifact', 'dist', 'cli.js'), 'run', '-c', 'secscan.yaml', '-p', 'default']);
   });
 
+  it('passes the job-local osv-scanner DB dir through the whitelist (spec 2026-12-09 §B3)', () => {
+    const dir = join(base, 'runner-temp', 'osv-cache');
+    const proc = runStep({ OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY: dir });
+    expect(proc.status, proc.stderr).toBe(0);
+    const line = readFileSync(join(dumpDir, 'env.txt'), 'utf8').split('\n').find((l) => l.startsWith('OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY='));
+    expect(line).toBe(`OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=${dir}`);
+  });
+
   it('passes non-empty AWS session credentials through the whitelist', () => {
     const proc = runStep({
       AWS_ACCESS_KEY_ID: 'ASIAFIXTURE',

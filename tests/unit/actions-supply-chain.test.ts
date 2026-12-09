@@ -211,6 +211,15 @@ describe('install-prowler step script (executed under a python3/pip shim)', () =
     ].join('\n');
     writeFileSync(join(shimDir, 'python3'), py);
     chmodSync(join(shimDir, 'python3'), 0o755);
+    // safe-chain shim at the literal path the step calls: answers `pip safe-chain-verify` and runs the
+    // wrapped pip from PATH (the venv's recorder, put first by the step) like the real binary does.
+    const sc = join(base, 'runner-temp', 'safe-chain');
+    mkdirSync(sc, { recursive: true });
+    writeFileSync(
+      join(sc, 'safe-chain'),
+      ['#!/bin/bash', 'if [ "$2" = safe-chain-verify ]; then', '  [ "$1" = pip ] && command -v pip | grep -q /prowler-venv/bin/pip || exit 98', '  exit 0', 'fi', 'exec "$@"', ''].join('\n'),
+    );
+    chmodSync(join(sc, 'safe-chain'), 0o755);
   });
 
   afterAll(() => {
@@ -325,8 +334,10 @@ describe('build action: prowler sdist wheels are built in the build job', () => 
     expect(step.if).toContain("inputs.prowler-wheels == 'true'");
     const run = step.run!.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
     expect(run).toContain('prowler.sdist-build-deps.txt');
-    expect(run).toMatch(/pip" install \\\s+--require-hashes --only-binary ':all:' --no-deps -r "\$BUILD_DEPS"/);
-    expect(run).toMatch(/pip" wheel \\\s+--require-hashes --no-build-isolation --no-deps -w "\$WH" -r "\$SDIST"/);
+    // Both run the venv's pip through the pinned safe-chain binary (spec 2026-12-09 §A1); the flags stay.
+    const viaSafeChain = String.raw`PATH="\$RUNNER_TEMP/prowler-wheel-venv/bin:\$PATH" "\$RUNNER_TEMP/safe-chain/safe-chain" pip`;
+    expect(run).toMatch(new RegExp(`${viaSafeChain} install \\\\\\s+--no-cache-dir --require-hashes --only-binary ':all:' --no-deps -r "\\$BUILD_DEPS"`));
+    expect(run).toMatch(new RegExp(`${viaSafeChain} wheel \\\\\\s+--no-cache-dir --require-hashes --no-build-isolation --no-deps -w "\\$WH" -r "\\$SDIST"`));
     expect(run).toContain('SHA256SUMS');
   });
 
@@ -457,6 +468,18 @@ describe('SECPATROL_ISSUE_TOKEN rename: workflow ⇄ secscan.yaml ⇄ env -i whi
   });
 });
 
+describe('osv-scanner DB: job-local in the scan action (spec 2026-12-09 §B3)', () => {
+  it('"run secscan" sets OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY under runner.temp and carries it across env -i', () => {
+    const step = findStep(scanAction, 'run secscan');
+    expect(step.env?.OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY).toBe('${{ runner.temp }}/osv-cache');
+    // the inner script's env -i whitelist (the `for k in ...; do` list) names it, or the CLI would fall back to
+    // ~/.cache/osv-scanner, shared between jobs and repositories on a self-hosted runner
+    const loop = /for k in ([^;]+); do/.exec(step.run!.replace(/\\\n\s*/g, ' '));
+    expect(loop, 'the whitelist loop of the inner script').not.toBeNull();
+    expect(loop![1]!.trim().split(/\s+/)).toContain('OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY');
+  });
+});
+
 describe('action-ci smoke config stays valid against the real schema', () => {
   const ci = loadYaml<{ jobs: Record<string, { steps: ActionStep[] }> }>(
     '.github/workflows/action-ci.yml',
@@ -473,7 +496,7 @@ describe('action-ci smoke config stays valid against the real schema', () => {
     return lines.slice(start + 1, end).join('\n');
   }
 
-  // If the schema ever grows a 14th required scanner key, the heredoc config in the
+  // If the schema ever grows a 16th scanner key, the heredoc config in the
   // workflow breaks at runtime; parsing it here with the shipped schema catches the
   // drift in unit tests instead of on a PR run.
   it.each(['scan-smoke', 'prowler-install'])('job %s heredoc parses, every scanner disabled', (job) => {
@@ -484,9 +507,11 @@ describe('action-ci smoke config stays valid against the real schema', () => {
     expect(profile).toBeDefined();
     const scanners = profile.scanners as Record<string, { enabled: boolean }>;
     const keys = Object.keys(scanners);
-    expect(keys).toHaveLength(13);
+    expect(keys).toHaveLength(15);
     for (const key of keys) {
       expect(scanners[key]!.enabled, `scanner ${key} must be disabled in the smoke config`).toBe(false);
+      // every key is written out (spec 2026-12-09 §D1), none comes from the default
+      expect((scanners[key] as { implicit?: true }).implicit, `scanner ${key} must be written in the smoke config`).toBeUndefined();
     }
   });
 });

@@ -53,7 +53,7 @@ describe('exclude_paths glob shape (one schema, §決定 1)', () => {
   it('secscan validate (parseConfig) applies the same rules and names the field, not the value', () => {
     const cfg = (rows: unknown): ReturnType<typeof parseConfig> => {
       const scanners = [
-        'semgrep', 'gitleaks', 'trivy_fs', 'npm_audit', 'zizmor', 'checkov', 'trivy_config', 'terraformer', 'prowler', 'zap', 'nuclei', 'strix', 'hexstrike',
+        'semgrep', 'gitleaks', 'trivy_fs', 'npm_audit', 'zizmor', 'checkov', 'trivy_config', 'osv_scanner', 'install_guard', 'terraformer', 'prowler', 'zap', 'nuclei', 'strix', 'hexstrike',
       ].map((id) => `      ${id}: { enabled: false }`).join('\n');
       return parseConfig(`version: 1\nprofiles:\n  p:\n    target:\n      exclude_paths: ${JSON.stringify(rows)}\n    scanners:\n${scanners}\n`);
     };
@@ -119,11 +119,14 @@ describe('buildExcludeIndex', () => {
     }
   });
 
-  it('REPO_FINDING_NAMES is exactly the scanners that read the repository tree (cmd.kind path)', () => {
+  it('REPO_FINDING_NAMES is exactly the scanners that read the repository tree (cmd.kind path, and the in-process install_guard)', () => {
     const fromCmds = new Set<string>();
     for (const [id, cmd] of Object.entries(SCANNER_CMDS)) {
       if (cmd?.kind === 'path') fromCmds.add(SCANNER_FINDING_NAMES[id]!);
     }
+    // install_guard reads the workflows in-process (exec.ts branch, not SCANNER_CMDS).
+    fromCmds.add(SCANNER_FINDING_NAMES.install_guard!);
+    expect(SCANNER_CMDS.osv_scanner?.kind).toBe('path');
     expect(new Set(REPO_FINDING_NAMES)).toEqual(fromCmds);
     for (const s of ['prowler', 'zap', 'nuclei']) expect(REPO_FINDING_NAMES.has(s)).toBe(false);
   });

@@ -30,6 +30,8 @@ function profile(): Profile {
       '      zizmor: { enabled: false }\n' +
       '      checkov: { enabled: false }\n' +
       '      trivy_config: { enabled: false }\n' +
+      '      osv_scanner: { enabled: false }\n' +
+      '      install_guard: { enabled: false }\n' +
       '      terraformer: { enabled: false }\n' +
       '      prowler: { enabled: false }\n' +
       '      zap: { enabled: false }\n' +

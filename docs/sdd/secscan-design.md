@@ -11,7 +11,9 @@ secscan.yaml ──validate──▶ Config (zod)
                              │
 secscan run [--profile p] ───┤
   ├─ scanner adapters（semgrep / gitleaks / trivy-fs / npm-audit /
-  │   zizmor / checkov / trivy-config / prowler / zap / nuclei / strix / hexstrike）
+  │   zizmor / checkov / trivy-config / prowler / zap / nuclei / strix / hexstrike /
+  │   osv-scanner / install-guard）
+  │     install-guard は外部 tool を起動しない in-process の検査（2026-12-09 追加）
   │     各 adapter: 実行 → 生出力保存 → Finding[] へ正規化
   ├─ aggregate: dedup（fingerprint, ADR-0004）→ priority 付け
   ├─ diff: state/<profile>/latest.json と照合 → 新規/解消/継続/誤報印
@@ -79,6 +81,8 @@ profiles:
       zizmor:    { enabled: true }
       checkov:   { enabled: true }
       trivy_config: { enabled: true }
+      osv_scanner: { enabled: true }             # lockfile の既知の悪性パッケージ（MAL-）。key 無しでも repo を読む検査が 1 つでも ON なら ON
+      install_guard: { enabled: true }           # safe-chain を通らない CI の install（in-process）。既定の条件は osv_scanner と同じ
       terraformer: { enabled: false }            # IaC 無し project 用の書き起こし前処理
       prowler:   { enabled: true }               # aws 資格未解決なら自動 skip（skip 理由はコードが生成、手書きさせない）
       zap:       { enabled: false }
@@ -151,6 +155,7 @@ interface Finding {
 
 - severity 正規化表はスキャナ別に adapter 内で定義（例: npm audit `moderate`→`medium`、ZAP risk code 等）。
 - `npm_audit` は対象の lockfile で実行コマンドを選ぶ（`pnpm-lock.yaml`→`pnpm audit --json`、`yarn.lock`→`yarn audit --json`、それ以外→`npm audit --json`）。adapter は npm v7 / pnpm・npm v6 advisories / yarn ndjson の 3 形式を GHSA ベースの同一 stableId（`pkg@GHSA-…`）へ正規化し、package manager を跨いでも fingerprint が一致する（ADR-0004 規則 b）。`npm_audit` と `trivy_fs` の両方が走った run では、audit 件数と Trivy の Node lockfile 検出件数をレポート Notes で突き合わせ、audit=0 かつ Trivy>0 を偽陰性の疑いとして警告する（`core/crosscheck.ts`）。
+- `osv_scanner` と `install_guard`（2026-12-09）の役割は ADR-0001 Amendment 1、osv-scanner の隔離（argv・env）は ADR-0010 Amendment 3、案内は README の節「install のときの供給網の攻撃」に従う。`osv_scanner` が指摘にするのは `MAL-` の id だけ（GHSA・CVE は trivy_fs・npm_audit に任せる）。
 - KEV は CISA KEV カタログ JSON（実行時取得 or 同梱スナップショット、オフライン時はスナップショット）。EPSS は FIRST API（オフライン時は省略し `epss: undefined`）。KEV/EPSS は純データとして実行時更新可（ADR-0002 §5）。
 - `externallyReachable` の初期版の判定規則: DAST/URL 由来の finding（zap / nuclei / strix / hexstrike）のみ `true`、それ以外は `undefined`（加点なし）。将来の到達性解析はスコープ外。
 - 正規化の最終段で `core/redact.ts`（ADR-0006）を全 Finding に適用。秘密値はマスク形式 `先頭4文字…sha256先頭8hex` に置換。

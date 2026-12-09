@@ -42,7 +42,8 @@ const SCAN_STATES = ['new', 'continuing', 'reopened', 'fixed'];
 const CELL_STATES = ['ran', 'partial', 'skipped', 'failed', 'disabled', 'not_implemented', 'no_record'];
 const ROLES = ['admin', 'editor', 'viewer'];
 const PROVIDERS = ['aws', 'gcp', 'azure'];
-const DOCUMENTED = ['gitleaks', 'semgrep', 'trivy_fs', 'npm_audit', 'zizmor', 'checkov', 'trivy_config', 'prowler', 'zap', 'nuclei'];
+/** The twelve checks the README documents (src/dashboard/data.ts DOCUMENTED_SCANNERS; the mock's id for osv_scanner is 'osv'). */
+const DOCUMENTED = ['gitleaks', 'semgrep', 'trivy_fs', 'npm_audit', 'zizmor', 'checkov', 'trivy_config', 'prowler', 'zap', 'nuclei', 'osv', 'install_guard'];
 
 /** Language registry (src/languages/*). status: supported | coming_soon. */
 const LANGUAGES = [
@@ -82,6 +83,7 @@ const ADAPTERS = [
   { id: 'trivy_config', name: 'Trivy (config)', cat: 'iac', langs: ['terraform'], prov: [], license: 'Apache-2.0', status: 'installed', def: true, pin: '0.57.1' },
   { id: 'kics', name: 'KICS', cat: 'iac', langs: ['terraform'], prov: [], license: 'Apache-2.0', status: 'available', def: false, pin: '2.1.3' },
   { id: 'zizmor', name: 'zizmor', cat: 'ci', langs: [], prov: [], license: 'MIT', status: 'installed', def: true, pin: '0.8.0' },
+  { id: 'install_guard', name: 'install_guard', cat: 'ci', langs: [], prov: [], license: 'Apache-2.0', status: 'installed', def: true, pin: null },
   { id: 'zap', name: 'ZAP (baseline / API)', cat: 'dast', langs: [], prov: [], license: 'Apache-2.0', status: 'installed', def: true, pin: '2.15.0' },
   { id: 'nuclei', name: 'Nuclei', cat: 'dast', langs: [], prov: [], license: 'MIT', status: 'installed', def: true, pin: '3.3.5' },
   { id: 'prowler', name: 'Prowler OSS', cat: 'cspm', langs: [], prov: ['aws', 'gcp', 'azure'], license: 'Apache-2.0', status: 'installed', def: true, pin: '5.0.0' },

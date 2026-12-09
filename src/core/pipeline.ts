@@ -31,6 +31,8 @@ import { parse as parseZizmor } from '../adapters/zizmor.js';
 import { parse as parseNuclei } from '../adapters/nuclei.js';
 import { parse as parseZap } from '../adapters/zap.js';
 import { parse as parseProwler } from '../adapters/prowler.js';
+import { parse as parseInstallGuard } from '../adapters/install-guard.js';
+import { parse as parseOsvScanner } from '../adapters/osv-scanner.js';
 
 export type ScannerId = keyof Profile['scanners'];
 
@@ -49,6 +51,8 @@ const ADAPTERS: Partial<Record<ScannerId, (raw: string) => Finding[]>> = {
   nuclei: parseNuclei,
   zap: parseZap,
   prowler: parseProwler,
+  install_guard: parseInstallGuard,
+  osv_scanner: parseOsvScanner,
 };
 
 // Partial-failure safety net: a current run whose distinct executed-check count collapsed below this
@@ -75,6 +79,8 @@ export const SCANNER_FINDING_NAMES: Record<string, string> = {
   nuclei: 'nuclei',
   zap: 'zap',
   prowler: 'prowler',
+  osv_scanner: 'osv-scanner',
+  install_guard: 'install-guard',
 };
 
 export interface ScanExecResult {

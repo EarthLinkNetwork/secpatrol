@@ -38,6 +38,10 @@ describe('secscan init → validate → run → dashboard', () => {
     expect(init.stdout).toContain('wrote secscan.yaml');
     expect(init.stdout).toContain('npm_audit'); // the sample has a package-lock.json
     expect(init.stdout).toContain('secscan run -c secscan.yaml');
+    // spec 2026-12-09 §E3: the safe-chain advice comes before "Next:"
+    const advice = init.stdout.indexOf('Your own machine: install safe-chain');
+    expect(advice).toBeGreaterThan(-1);
+    expect(advice).toBeLessThan(init.stdout.indexOf('\nNext:'));
 
     const validate = cli(repo, 'validate');
     expect(validate.status, validate.stderr).toBe(0);

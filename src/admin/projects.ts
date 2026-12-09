@@ -5,7 +5,8 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { MAX_EXCLUDE_PATHS, excludeGlobProblem, excludeReasonProblem, getProfile, parseConfig, type ExcludePath } from '../config/schema.js';
+import { parse as parseYaml } from 'yaml';
+import { DEFAULTED_SCANNERS, MAX_EXCLUDE_PATHS, excludeGlobProblem, excludeReasonProblem, getProfile, parseConfig, type ExcludePath } from '../config/schema.js';
 import { ALL_SCANNERS, renderProfile, type ProjectFacts, type ScannerChoice } from '../init/wizard.js';
 import { LANGUAGE_IDS, type LanguageId } from './detect.js';
 import { DIR_MODE, adminStateDir, writeFileAtomic } from './store.js';
@@ -26,8 +27,8 @@ export type ScopeId = (typeof SCOPE_IDS)[number];
 export const SCOPE_SCANNERS: Readonly<Record<ScopeId, readonly ScannerChoice[]>> = {
   codeBugs: ['semgrep'],
   leaks: ['gitleaks'],
-  parts: ['npm_audit', 'trivy_fs'],
-  infraCode: ['checkov', 'trivy_config', 'zizmor'],
+  parts: ['npm_audit', 'trivy_fs', 'osv_scanner'],
+  infraCode: ['checkov', 'trivy_config', 'zizmor', 'install_guard'],
 };
 
 export function profileName(id: string): string {
@@ -55,8 +56,16 @@ export interface ProjectRecord {
   facts?: SavedFacts;
   /** The schedule (docs/specs/admin-schedule-and-external-store.md §3.1). Absent in records made before it: read as manual only. */
   schedule?: ScheduleSettings;
+  /**
+   * 2 = made by the version that writes the osv_scanner and install_guard keys (spec 2026-12-09 §D3). Absent in
+   * records made before it: when their YAML cannot be read, the two keys are left out (see keysLeftOut).
+   */
+  scannerKeysV?: typeof SCANNER_KEYS_VERSION;
   createdAt: string;
 }
+
+/** The mark of a record made with both defaulted scanner keys written (ProjectRecord.scannerKeysV). */
+export const SCANNER_KEYS_VERSION = 2;
 
 /** The scope rows that are on by default: a row is on when recommendScanners picked one of its scanners. */
 export function scopeFromScanners(recommended: readonly ScannerChoice[]): ScopeId[] {
@@ -92,13 +101,17 @@ export function projectFiles(stateDir: string, id: string): { json: string; yaml
 }
 
 /** The generated config: one local profile p-<id>, issues off, state and reports from the environment. */
-export function renderProjectConfig(rec: Pick<ProjectRecord, 'id' | 'source' | 'scanners' | 'excludePaths'>): string {
+export function renderProjectConfig(
+  rec: Pick<ProjectRecord, 'id' | 'source' | 'scanners' | 'excludePaths'>,
+  leaveOut: readonly ScannerChoice[] = [],
+): string {
   const answers = {
     targetPath: rec.source.kind === 'path' ? rec.source.realPath : '.',
     scanners: rec.scanners,
     issues: false,
     repoUrl: rec.source.kind === 'url' ? rec.source.url : null,
     excludePaths: rec.excludePaths ?? [],
+    leaveOut,
   };
   return (
     `# Written by the secpatrol admin UI for project ${rec.id}. Do not edit; the admin writes it again.\n` +
@@ -108,11 +121,36 @@ export function renderProjectConfig(rec: Pick<ProjectRecord, 'id' | 'source' | '
   );
 }
 
-export type ConfigCheck = { ok: true; yaml: string } | { ok: false; reason: 'config_invalid' };
+/**
+ * The defaulted scanner keys (install_guard, osv_scanner) the project's current YAML leaves out. A project
+ * made before those keys existed has none: writing its YAML again (a new exclude_paths) must leave them out
+ * too, or the keys would be written as off and turn off checks that run today (spec 2026-12-09 §D1, §D3).
+ * When the YAML is missing, unreadable or invalid (or has no such profile), the record's mark decides: a record
+ * with `scannerKeysV: 2` was made by the version that writes both keys, so they are written from the record
+ * (off when its scope did not choose them); a record without it is an old project, so both keys are left out
+ * (on by the default) rather than written as off (review r2 P3).
+ */
+export function keysLeftOut(yamlPath: string, profile: string, rec: Pick<ProjectRecord, 'scannerKeysV'>): ScannerChoice[] {
+  const fromRecord = (): ScannerChoice[] => (rec.scannerKeysV === SCANNER_KEYS_VERSION ? [] : [...DEFAULTED_SCANNERS]);
+  let doc: unknown;
+  try {
+    doc = parseYaml(readFileSync(yamlPath, 'utf8'));
+  } catch {
+    return fromRecord();
+  }
+  const scanners = (doc as { profiles?: Record<string, { scanners?: unknown }> } | null)?.profiles?.[profile]?.scanners;
+  if (scanners === null || typeof scanners !== 'object' || Array.isArray(scanners)) return fromRecord();
+  return DEFAULTED_SCANNERS.filter((id) => !(id in scanners));
+}
+
+export type ConfigCheck ={ ok: true; yaml: string } | { ok: false; reason: 'config_invalid' };
 
 /** Renders and validates the config with parseConfig (§3.4); the profile must be p-<id> with issues off. */
-export function buildProjectConfig(rec: Pick<ProjectRecord, 'id' | 'source' | 'scanners' | 'excludePaths'>): ConfigCheck {
-  const yaml = renderProjectConfig(rec);
+export function buildProjectConfig(
+  rec: Pick<ProjectRecord, 'id' | 'source' | 'scanners' | 'excludePaths'>,
+  leaveOut: readonly ScannerChoice[] = [],
+): ConfigCheck {
+  const yaml = renderProjectConfig(rec, leaveOut);
   const parsed = parseConfig(yaml);
   if (!parsed.ok || !parsed.config) return { ok: false, reason: 'config_invalid' };
   const names = Object.keys(parsed.config.profiles);
@@ -219,6 +257,7 @@ export class ProjectStore {
         scanners: scannersForScope(input.scope, facts),
         excludePaths: input.excludePaths,
         facts: { gitRepo: facts.gitRepo, npmLockfile: facts.npmLockfile },
+        scannerKeysV: SCANNER_KEYS_VERSION,
         createdAt: new Date(this.now()).toISOString(),
       };
       // S-5: only due times after the creation start. Without a schedule in the request: manual only.
@@ -251,7 +290,7 @@ export class ProjectStore {
       if (!cur) return { ok: false, error: 'not_found' };
       if (await isBusy()) return { ok: false, error: 'busy' };
       const rec: ProjectRecord = { ...cur, excludePaths };
-      const cfg = buildProjectConfig(rec);
+      const cfg = buildProjectConfig(rec, keysLeftOut(projectFiles(this.stateDir, id).yaml, profileName(id), cur));
       if (!cfg.ok) return { ok: false, error: 'config_invalid' };
       const files = projectFiles(this.stateDir, id);
       // The record first, the YAML second. If we stop in between: when adding a path, the screen shows a

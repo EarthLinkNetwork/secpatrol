@@ -5,8 +5,18 @@
 import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitRepoProblem } from '../core/git-repo.js';
+import { DEFAULTED_SCANNERS } from '../config/schema.js';
 
-export type ScannerChoice = 'npm_audit' | 'semgrep' | 'gitleaks' | 'trivy_fs' | 'zizmor' | 'checkov' | 'trivy_config';
+export type ScannerChoice =
+  | 'npm_audit'
+  | 'semgrep'
+  | 'gitleaks'
+  | 'trivy_fs'
+  | 'zizmor'
+  | 'checkov'
+  | 'trivy_config'
+  | 'osv_scanner'
+  | 'install_guard';
 
 export interface ProjectFacts {
   /** a package-lock.json / npm-shrinkwrap.json (npm audit needs a lockfile) */
@@ -15,6 +25,8 @@ export interface ProjectFacts {
   githubWorkflows: boolean;
   /** *.tf, Dockerfile, k8s/helm manifests, CloudFormation */
   infraAsCode: boolean;
+  /** a lockfile osv-scanner reads, anywhere in the tree (package-lock.json, yarn.lock, poetry.lock, go.sum, …) */
+  lockfile: boolean;
   /** a git history gitleaks can read: a .git directory, or a .git file whose gitdir exists (core/git-repo.ts) */
   gitRepo: boolean;
 }
@@ -38,8 +50,10 @@ export function detectProject(dir: string, maxEntries = 20000): ProjectFacts {
     npmLockfile: existsSync(join(dir, 'package-lock.json')) || existsSync(join(dir, 'npm-shrinkwrap.json')),
     githubWorkflows: false,
     infraAsCode: false,
+    lockfile: false,
     gitRepo: gitRepoProblem(dir) === null,
   };
+  const done = () => facts.infraAsCode && facts.lockfile;
   const wf = join(dir, '.github', 'workflows');
   try {
     facts.githubWorkflows = readdirSync(wf).some((f) => /\.ya?ml$/.test(f));
@@ -48,7 +62,7 @@ export function detectProject(dir: string, maxEntries = 20000): ProjectFacts {
   }
   let seen = 0;
   const walk = (d: string) => {
-    if (facts.infraAsCode || seen > maxEntries) return;
+    if (done() || seen > maxEntries) return;
     let names: string[];
     try {
       names = readdirSync(d);
@@ -56,7 +70,7 @@ export function detectProject(dir: string, maxEntries = 20000): ProjectFacts {
       return;
     }
     for (const name of names) {
-      if (++seen > maxEntries || facts.infraAsCode) return;
+      if (++seen > maxEntries || done()) return;
       const p = join(d, name);
       let st;
       try {
@@ -66,12 +80,30 @@ export function detectProject(dir: string, maxEntries = 20000): ProjectFacts {
       }
       if (st.isDirectory()) {
         if (!SKIP_DIRS.has(name)) walk(p);
-      } else if (IAC_FILE.test(name)) facts.infraAsCode = true;
+        continue;
+      }
+      if (IAC_FILE.test(name)) facts.infraAsCode = true;
+      if (st.isFile() && LOCKFILES.has(name)) facts.lockfile = true;
     }
   };
   walk(dir);
   return facts;
 }
+
+/** Lockfile names osv-scanner reads (a subset that covers the common ecosystems). */
+const LOCKFILES: ReadonlySet<string> = new Set([
+  'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock',
+  'requirements.txt', 'Pipfile.lock', 'poetry.lock', 'pdm.lock', 'uv.lock',
+  'go.mod', 'Cargo.lock', 'composer.lock', 'Gemfile.lock', 'gradle.lockfile', 'pom.xml',
+  'packages.lock.json', 'pubspec.lock', 'mix.lock', 'renv.lock',
+]);
+
+/**
+ * Spec 2026-12-09 §D1: `secscan init` never writes these keys. Left out, each is on whenever a repo-reading
+ * scanner is on (and a missing osv-scanner binary is skipped with a note, not FAILED — §D2), so a repository
+ * that gets its first workflow or lockfile after init is still checked. The wizard does not ask about them.
+ */
+export const INIT_DEFAULTED: readonly ScannerChoice[] = DEFAULTED_SCANNERS;
 
 /** The free ($0) scanners that fit the project, in the order the config lists them. */
 export function recommendScanners(f: ProjectFacts): ScannerChoice[] {
@@ -82,11 +114,30 @@ export function recommendScanners(f: ProjectFacts): ScannerChoice[] {
   out.push('trivy_fs');
   if (f.githubWorkflows) out.push('zizmor');
   if (f.infraAsCode) out.push('checkov', 'trivy_config');
+  if (f.lockfile) out.push('osv_scanner');
+  if (f.githubWorkflows) out.push('install_guard');
+  return out;
+}
+
+/** The README section that tells how to guard installs with safe-chain (spec 2026-12-09 §E1). */
+export const SUPPLY_CHAIN_README = 'README "Supply-chain attacks at install time"';
+
+/**
+ * Spec 2026-12-09 §E3: what `secscan init` prints before "Next:". A repository with GitHub Actions
+ * workflows is told to wrap its CI installs in safe-chain; every repository is told to put safe-chain
+ * on the developers' own machines too (a scan of the repository cannot see those).
+ */
+export function supplyChainAdvice(f: Pick<ProjectFacts, 'githubWorkflows'>): string[] {
+  const out: string[] = [];
+  if (f.githubWorkflows) {
+    out.push(`CI: wrap the dependency installs in your workflows with safe-chain (e.g. \`safe-chain npm ci\`); install_guard reports the ones that are not (${SUPPLY_CHAIN_README}).`);
+  }
+  out.push(`Your own machine: install safe-chain there too, so a malicious package is stopped before it installs (${SUPPLY_CHAIN_README}, "On your own machine").`);
   return out;
 }
 
 export const ALL_SCANNERS: ScannerChoice[] = [
-  'npm_audit', 'semgrep', 'gitleaks', 'trivy_fs', 'zizmor', 'checkov', 'trivy_config',
+  'npm_audit', 'semgrep', 'gitleaks', 'trivy_fs', 'zizmor', 'checkov', 'trivy_config', 'osv_scanner', 'install_guard',
 ];
 const ALL = ALL_SCANNERS;
 const COMMENT: Record<ScannerChoice, string> = {
@@ -97,15 +148,22 @@ const COMMENT: Record<ScannerChoice, string> = {
   zizmor: 'GitHub Actions workflow audit',
   checkov: 'IaC misconfiguration',
   trivy_config: 'IaC / Dockerfile misconfiguration',
+  osv_scanner: 'known malicious packages in lockfiles',
+  install_guard: 'CI installs without the safe-chain guard',
 };
 
-function scannerLines(chosen: ScannerChoice[]): string {
-  const lines = ALL.map((id) => {
+function scannerLines(chosen: ScannerChoice[], leaveOut: readonly ScannerChoice[] = []): string {
+  const lines = ALL.filter((id) => !leaveOut.includes(id)).map((id) => {
     const extra = id === 'semgrep' ? ', rulesets: [p/security-audit, p/default]' : '';
-    return `      ${`${id}:`.padEnd(14)}{ enabled: ${chosen.includes(id)}${extra} }  # ${COMMENT[id]}`;
+    const key = `${id}:`;
+    return `      ${key.length >= 14 ? `${key} ` : key.padEnd(14)}{ enabled: ${chosen.includes(id)}${extra} }  # ${COMMENT[id]}`;
   });
   for (const id of ['terraformer', 'prowler', 'zap', 'nuclei', 'strix', 'hexstrike']) {
     lines.push(`      ${`${id}:`.padEnd(14)}{ enabled: false }`);
+  }
+  const omitted = ALL.filter((id) => leaveOut.includes(id));
+  if (omitted.length > 0) {
+    lines.push(`      # ${omitted.join(', ')}: left out, so on by default; write "<name>: { enabled: false }" to turn one off.`);
   }
   return lines.join('\n');
 }
@@ -119,6 +177,11 @@ export type ProfileAnswers = Pick<InitAnswers, 'targetPath' | 'scanners' | 'issu
    * JSON.stringify). Omitted or empty => no line is written, so `secscan init` output is unchanged.
    */
   excludePaths?: ReadonlyArray<{ glob: string; reason: string }>;
+  /**
+   * Scanner keys not written at all, so the config's default applies (spec 2026-12-09 §D1/§D3: an admin
+   * project made before install_guard / osv_scanner keeps its key-less YAML when it is written again).
+   */
+  leaveOut?: readonly ScannerChoice[];
 };
 
 /**
@@ -137,7 +200,7 @@ export function renderProfile(name: string, a: ProfileAnswers, actions = false):
       aws: { role_arn_env: null, external_id_env: null }
       urls: []
 ${a.excludePaths !== undefined && a.excludePaths.length > 0 ? `      exclude_paths: ${JSON.stringify(a.excludePaths.map((e) => ({ glob: e.glob, reason: e.reason })))}\n` : ''}    scanners:
-${scannerLines(actions && !a.scanners.includes('zizmor') ? [...a.scanners, 'zizmor'] : a.scanners)}
+${scannerLines(actions && !a.scanners.includes('zizmor') ? [...a.scanners, 'zizmor'] : a.scanners, a.leaveOut)}
     allowlist: { hosts: [], allow_non_local: false, reason: null, expires: null }
     ai:
       enabled: false        # AI re-check is off: $0. See the README to turn it on.
@@ -169,9 +232,12 @@ ${
 `;
 }
 
-/** A complete config: the local profile `default`, and `actions` when the workflow is wanted. */
+/**
+ * A complete config: the local profile `default`, and `actions` when the workflow is wanted. osv_scanner and
+ * install_guard are never written (INIT_DEFAULTED, §D1), whatever `a.scanners` holds.
+ */
 export function renderConfig(a: InitAnswers): string {
-  const profile = (name: string, actions: boolean): string => renderProfile(name, a, actions);
+  const profile = (name: string, actions: boolean): string => renderProfile(name, { ...a, leaveOut: INIT_DEFAULTED }, actions);
   return `# secscan.yaml — written by \`secscan init\`. Check it any time with: secscan validate
 # Secrets are never written here: fields ending in _env hold the NAME of an environment variable.
 # Everything below costs $0 (free scanners only, AI off, no DAST).

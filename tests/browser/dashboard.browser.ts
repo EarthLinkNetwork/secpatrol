@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
-import { buildDashboardData } from '../../src/dashboard/data.js';
+import { buildDashboardData, DOCUMENTED_SCANNERS } from '../../src/dashboard/data.js';
 import { renderDashboardHtml } from '../../src/dashboard/render.js';
 import type { LoadedProfile } from '../../src/dashboard/load.js';
 import type { Finding, Severity } from '../../src/core/finding.js';
@@ -117,9 +117,9 @@ describe('dashboard in chromium (ADR-0008 measured values)', () => {
     expect(errors).toEqual([]);
     expect(ms).toBeLessThan(1_000);
     await expect(page.locator('h2').allTextContents()).resolves.toEqual(
-      expect.arrayContaining(['資料の 10 検査', '見出し（profile ごと）', '日ごとの推移', '検査器ごとの状態（最新の回）', '指摘', '受け入れの規則と期限']),
+      expect.arrayContaining([`資料の ${DOCUMENTED_SCANNERS.length} 検査`, '見出し（profile ごと）', '日ごとの推移', '検査器ごとの状態（最新の回）', '指摘', '受け入れの規則と期限']),
     );
-    await expect(page.locator('text=資料の 10 検査のうち').first().textContent()).resolves.toContain('報告された抜け無しで回った');
+    await expect(page.locator(`text=資料の ${DOCUMENTED_SCANNERS.length} 検査のうち`).first().textContent()).resolves.toContain('報告された抜け無しで回った');
 
     const sev = page.locator('section:has(h2:text("指摘")) select').first();
     const t1 = Date.now();

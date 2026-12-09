@@ -157,3 +157,28 @@ scanner ごとの継ぎ当てではなく、次の 2 つを scanner 起動の 1 
   - 作業木での `git ls-files`（semgrep の形）と、linked worktree の対象（gitfile と commondir）も実 git で通す。
   - `*` を含む path が書かれないことを確かめる。
   - 公開の repo の CI の admin-browser（Linux の docker compose）で、管理画面から始めた検査が成功することを確かめる。
+
+## Amendment 3（2026-12-09）: osv-scanner と install_guard
+
+- 背景: 検査 `osv_scanner`（osv-scanner 2.7.1）と `install_guard` を足した（ADR-0001 Amendment 1）。osv-scanner は既定で
+  対象 repo の `.gitignore` に従い（lockfile を隠すと読まない）、対象 repo の `osv-scanner.toml` の `PackageOverrides` で
+  package を検査から外せる。どちらも「repo に push できる人」が検査の結果を消せる経路になる。
+- 決定 1 の追加の env: osv-scanner には `OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY` だけを足す（`osvEnv`・`src/core/osv-run.ts`）。
+  値は運用者の同名の変数、無ければ `$XDG_CACHE_HOME/osv-scanner`、無ければ `$HOME/.cache/osv-scanner`（trivy の cache と同じ順。
+  HOME を scratch にしても DB を毎回落とし直さないため）。秘密ではない。それ以外の親の変数は渡さない。
+  管理画面が起動する子の env にも同じ変数を足す（`docs/specs/admin-ui-min.md` の G-11 は 5 つの変数）。
+- 決定 2 の表に足す行:
+
+  | scanner | 対象 repo の設定 | 塞ぎ方 |
+  |---|---|---|
+  | osv-scanner 2.7.1 | `osv-scanner.toml`（`PackageOverrides` で package を外せる。対象の dir ごとに探す）・`.gitignore`（lockfile を隠せる） | `--config` に scratch dir の空の toml を渡す（どの dir の `osv-scanner.toml` も読まない）・`--no-ignore`。argv は `scan source -r --offline --download-offline-databases --no-resolve --no-ignore --config <空> --format json --output-file <report> .`（cwd = 対象）。`--offline` と `--no-resolve` で依存の一覧を外へ送らない |
+
+- `install_guard` は外部 tool の子プロセスを起動しない in-process の検査（`src/core/install-guard.ts`）。
+  読むのは対象の `.github/workflows/*.yml|yaml` と composite action の `action.yml|yaml` だけで、対象 repo の設定ファイル
+  （tool の設定・ignore の file）は読まない。ファイルは lstat で通常のファイルだけを読み、symlink・device は辿らない。
+  env の allowlist（決定 1）は子プロセスの話なので、`install_guard` には当てはまらない（何も起動しない）。
+- 保証すること: 対象 repo の `osv-scanner.toml`・`.gitignore` は osv_scanner の結果を変えない。
+- 保証しないこと: osv-scanner の DB の cache は運用者の dir（trivy の cache と同じ扱い・上の「受け入れる限界」）。
+  symlink の lockfile は osv-scanner が読まない（note に出す）。
+- テスト: `tests/unit/scanner-isolation.test.ts`（shim の osv-scanner の argv に `--no-ignore` と scratch の `--config` があり、
+  root と下の dir に置いた `osv-scanner.toml` が効かない。env の網羅は `SCANNER_CMDS` の全件の確認に入る）。

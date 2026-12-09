@@ -24,6 +24,7 @@
 # scanner 本体 (node dist/cli.js) は次の whitelist どおりの環境だけを持つ:
 #   PATH HOME RUNNER_TEMP GITHUB_REPOSITORY SECSCAN_NOTIFY_REPO
 #   SECPATROL_TARGET_TOKEN SECPATROL_ISSUE_TOKEN SECPATROL_REPORTS_TOKEN
+#   OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY ($RUNNER_TEMP/osv-cache: job ごと)
 #   + (AWS job のみ) AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
 # それ以外 (GITHUB_TOKEN や ACTIONS_* を含む) は `env -i` で落とす。
 name: secpatrol scan
@@ -115,8 +116,8 @@ inputs:
   install-scanners:
     description: >-
       Install the free repo scanners the default/actions profiles enable
-      (semgrep + zizmor via the hash-pinned lockfile, gitleaks + trivy via
-      checksum-verified release tarballs) ('true'/'false').
+      (semgrep + zizmor via the hash-pinned lockfile, gitleaks + trivy +
+      osv-scanner via checksum-verified release files) ('true'/'false').
     required: false
     default: 'false'
   exit-zero-on-findings:
@@ -139,6 +140,22 @@ runs:
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: ${{ inputs.node-version }}
+    # Every npm/pip install below runs through this pinned, sha256-checked safe-chain binary, called by
+    # its literal path (nothing is put on PATH or GITHUB_PATH). Same version and sha256 as
+    # docker/checksums.txt and the build action (tests/unit/self-supply-chain.test.ts).
+    - name: fetch safe-chain (pinned, sha256-checked)
+      shell: bash
+      env:
+        SAFE_CHAIN_VERSION: '1.5.30'
+        SAFE_CHAIN_SHA256: ad551abb1d6450150a2687f3e8f72c1d584a7d6f436c911956cba9a2005fdc42
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/safe-chain"
+        cd "$RUNNER_TEMP/safe-chain"
+        curl -fsSL --connect-timeout 30 --retry 5 --retry-delay 10 --retry-all-errors -o safe-chain \
+          "https://github.com/AikidoSec/safe-chain/releases/download/${SAFE_CHAIN_VERSION}/safe-chain-linuxstatic-x64"
+        echo "${SAFE_CHAIN_SHA256}  safe-chain" | sha256sum -c -
+        chmod 0755 safe-chain
     - name: install runtime dependencies next to the artifact
       shell: bash
       env:
@@ -146,7 +163,13 @@ runs:
       run: |
         set -euo pipefail
         # インストール時にコードを動かさない: --ignore-scripts 固定。
-        npm ci --omit=dev --ignore-scripts --no-audit --no-fund --prefix "$SECSCAN_ARTIFACT"
+        "$RUNNER_TEMP/safe-chain/safe-chain" npm safe-chain-verify
+        for attempt in 1 2 3; do
+          "$RUNNER_TEMP/safe-chain/safe-chain" npm ci --omit=dev --ignore-scripts --cache "$RUNNER_TEMP/npm-cache" --no-audit --no-fund --prefix "$SECSCAN_ARTIFACT" && break
+          if [ "$attempt" = 3 ]; then exit 1; fi
+          echo "install failed (attempt $attempt of 3), retrying in 10s" >&2
+          sleep 10
+        done
     # Pin the interpreter the hash-pinned venvs are built against. Without this the
     # venv uses the runner's system python3, which drifts with the image (ubuntu-latest
     # bumped it past the versions prowler.lock.txt has wheels for → `numpy==2.2.6: no
@@ -171,9 +194,16 @@ runs:
           LOCK="$GITHUB_ACTION_PATH/../../../docker/prowler.lock.txt"
         fi
         python3 -m venv "$RUNNER_TEMP/prowler-venv"
+        # safe-chain は venv の pip を動かす (この命令の間だけ venv の bin を PATH の先頭に)。
+        PATH="$RUNNER_TEMP/prowler-venv/bin:$PATH" "$RUNNER_TEMP/safe-chain/safe-chain" pip safe-chain-verify
         # 全依存を hash 固定 + wheel のみ (インストール時にコードを動かさない)。
-        "$RUNNER_TEMP/prowler-venv/bin/pip" install \
-          --require-hashes --only-binary ':all:' --no-deps -r "$LOCK"
+        for attempt in 1 2 3; do
+          PATH="$RUNNER_TEMP/prowler-venv/bin:$PATH" "$RUNNER_TEMP/safe-chain/safe-chain" pip install \
+            --no-cache-dir --require-hashes --only-binary ':all:' --no-deps -r "$LOCK" && break
+          if [ "$attempt" = 3 ]; then exit 1; fi
+          echo "install failed (attempt $attempt of 3), retrying in 10s" >&2
+          sleep 10
+        done
         # wheel の無い依存（hash 固定の sdist 例外）は、この job では build しない。
         # この job は OIDC の token を持つ (id-token: write) ので、sdist の build のコードが動くと
         # AWS の資格に手が届く。build の job（secret も id-token も無い）が
@@ -197,9 +227,14 @@ runs:
             exit 1
           fi
           grep -oE '^[A-Za-z0-9][A-Za-z0-9._-]*==[^ ;\\]+' "$SDIST" > "$RUNNER_TEMP/prowler-sdist-pins.txt"
-          "$RUNNER_TEMP/prowler-venv/bin/pip" install \
-            --no-index --find-links "$WH" --only-binary ':all:' --no-deps \
-            -r "$RUNNER_TEMP/prowler-sdist-pins.txt"
+          for attempt in 1 2 3; do
+            PATH="$RUNNER_TEMP/prowler-venv/bin:$PATH" "$RUNNER_TEMP/safe-chain/safe-chain" pip install \
+              --no-cache-dir --no-index --find-links "$WH" --only-binary ':all:' --no-deps \
+              -r "$RUNNER_TEMP/prowler-sdist-pins.txt" && break
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "install failed (attempt $attempt of 3), retrying in 10s" >&2
+            sleep 10
+          done
         fi
         # venv の bin を先頭に: prowler と、runner の sts 検査が使う python3/boto3 を解決する。
         echo "$RUNNER_TEMP/prowler-venv/bin" >> "$GITHUB_PATH"
@@ -216,6 +251,8 @@ runs:
         TRIVY_VERSION: '0.76.1'
         GITLEAKS_SHA256: 9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c
         TRIVY_SHA256: c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0
+        OSV_SCANNER_VERSION: '2.7.1'
+        OSV_SCANNER_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
       run: | # zizmor: ignore[github-env] -- only appends fixed $RUNNER_TEMP paths to GITHUB_PATH
         set -euo pipefail
         # semgrep 1.183.0 / zizmor 1.31.1 / checkov 3.4.1 + 全 transitive を sha256 固定で venv へ。
@@ -224,8 +261,14 @@ runs:
         # 全依存を hash 固定 + wheel のみ (install-prowler と同じ流儀)。--require-hashes だけだと
         # sdist のビルド実行と、build isolation 経由の未固定ビルド依存取得を許してしまう。この step は
         # OIDC request token 等の資格情報が環境にあり得るため、インストール時にコードを一切動かさない
-        "$RUNNER_TEMP/scanners-venv/bin/pip" install \
-          --require-hashes --only-binary ':all:' --no-deps -r "$LOCK"
+        PATH="$RUNNER_TEMP/scanners-venv/bin:$PATH" "$RUNNER_TEMP/safe-chain/safe-chain" pip safe-chain-verify
+        for attempt in 1 2 3; do
+          PATH="$RUNNER_TEMP/scanners-venv/bin:$PATH" "$RUNNER_TEMP/safe-chain/safe-chain" pip install \
+            --no-cache-dir --require-hashes --only-binary ':all:' --no-deps -r "$LOCK" && break
+          if [ "$attempt" = 3 ]; then exit 1; fi
+          echo "install failed (attempt $attempt of 3), retrying in 10s" >&2
+          sleep 10
+        done
         # wheel の無い依存 (requirements.sdist-exceptions.txt) は、この job では build しない。この job は
         # OIDC の token を持ちうるので、sdist の build のコードを動かせない (prowler と
         # 同じ理由)。今は全依存に cp312/linux wheel があり例外ファイルは無い。足す時は prowler と同じく
@@ -235,7 +278,7 @@ runs:
           echo "::error::$SDIST exists, but sdists are never built in the scan job (build them into wheels in the build job first, as prowler-wheels does)" >&2
           exit 1
         fi
-        # gitleaks + trivy は checksum 検証済み tarball から $RUNNER_TEMP の bin へ (no sudo)。
+        # gitleaks + trivy (tarball) と osv-scanner (単体の binary) は checksum 検証済みの物を $RUNNER_TEMP の bin へ (no sudo)。
         BIN="$RUNNER_TEMP/scanners-bin"
         mkdir -p "$BIN"
         DL="$(mktemp -d)"
@@ -245,11 +288,14 @@ runs:
           "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
         curl -fsSL --connect-timeout 30 --retry 5 --retry-delay 10 --retry-all-errors -o trivy.tar.gz \
           "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+        curl -fsSL --connect-timeout 30 --retry 5 --retry-delay 10 --retry-all-errors -o osv-scanner \
+          "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
         echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
         echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum -c -
+        echo "${OSV_SCANNER_SHA256}  osv-scanner" | sha256sum -c -
         tar -xzf gitleaks.tar.gz gitleaks
         tar -xzf trivy.tar.gz trivy
-        install -m 0755 gitleaks trivy "$BIN/"
+        install -m 0755 gitleaks trivy osv-scanner "$BIN/"
         echo "$RUNNER_TEMP/scanners-venv/bin" >> "$GITHUB_PATH"
         echo "$BIN" >> "$GITHUB_PATH"
     # 秘密の管理ツール (dotvault) の install は実行 step より前に行い、この step の env には
@@ -270,7 +316,13 @@ runs:
         if [ "$GOT" != "$DOTVAULT_INTEGRITY" ]; then echo "::error::dotvault lockfile integrity mismatch"; exit 1; fi
         mkdir -p "$RUNNER_TEMP/dotvault"
         cp "$GITHUB_ACTION_PATH/dotvault/package.json" "$GITHUB_ACTION_PATH/dotvault/package-lock.json" "$RUNNER_TEMP/dotvault/"
-        npm ci --prefix "$RUNNER_TEMP/dotvault" --ignore-scripts --omit=optional --no-audit --no-fund
+        "$RUNNER_TEMP/safe-chain/safe-chain" npm safe-chain-verify
+        for attempt in 1 2 3; do
+          "$RUNNER_TEMP/safe-chain/safe-chain" npm ci --prefix "$RUNNER_TEMP/dotvault" --ignore-scripts --omit=optional --cache "$RUNNER_TEMP/npm-cache" --no-audit --no-fund && break
+          if [ "$attempt" = 3 ]; then exit 1; fi
+          echo "install failed (attempt $attempt of 3), retrying in 10s" >&2
+          sleep 10
+        done
         echo "$RUNNER_TEMP/dotvault/node_modules/.bin" >> "$GITHUB_PATH"
     - name: run secscan
       shell: bash
@@ -292,6 +344,9 @@ runs:
         SECSCAN_REQUIRE_TARGET_TOKEN: ${{ inputs.require-target-token }}
         DV_PROJECT: ${{ inputs.dotvault-project }}
         DV_ENV: ${{ inputs.dotvault-env }}
+        # osv-scanner の offline DB の置き場を job ごとの一時領域にする (spec 2026-12-09 §B3・scheduled-scan と同じ)。
+        # self-hosted runner でも、前の job や別の repo が書いた DB (~/.cache/osv-scanner) を読まない。
+        OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY: ${{ runner.temp }}/osv-cache
       run: |
         set -euo pipefail
         # scanner 本体の環境は env -i で上記の whitelist だけに絞る。SECSCAN_*/DV_* は
@@ -305,7 +360,8 @@ runs:
         fi
         args=("PATH=$PATH" "HOME=$HOME" "RUNNER_TEMP=$RUNNER_TEMP" "GITHUB_REPOSITORY=$GITHUB_REPOSITORY")
         for k in SECSCAN_NOTIFY_REPO SECPATROL_TARGET_TOKEN SECPATROL_ISSUE_TOKEN SECPATROL_REPORTS_TOKEN \
-                 AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN; do
+                 AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN \
+                 OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY; do
           if [ -n "${!k:-}" ]; then args+=("$k=${!k}"); fi
         done
         cmd=(node "$SECSCAN_ARTIFACT/dist/cli.js" run -c "$SECSCAN_CONFIG" -p "$SECSCAN_PROFILE")

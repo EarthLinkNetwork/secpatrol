@@ -142,7 +142,7 @@ profiles:
         regions: [us-east-1]
         expected_role_name: example-audit
     scanners:
-${['semgrep', 'gitleaks', 'trivy_fs', 'npm_audit', 'zizmor', 'checkov', 'trivy_config', 'terraformer', 'zap', 'nuclei', 'strix', 'hexstrike']
+${['semgrep', 'gitleaks', 'trivy_fs', 'npm_audit', 'zizmor', 'checkov', 'trivy_config', 'osv_scanner', 'install_guard', 'terraformer', 'zap', 'nuclei', 'strix', 'hexstrike']
   .map((s) => `      ${s}: { enabled: false }`)
   .join('\n')}
       prowler: { enabled: true }
@@ -202,7 +202,7 @@ profiles:
         regions: [us-east-1]
         expected_role_name: example-audit
     scanners:
-${['semgrep', 'gitleaks', 'trivy_fs', 'npm_audit', 'zizmor', 'checkov', 'trivy_config', 'terraformer', 'zap', 'nuclei', 'strix', 'hexstrike']
+${['semgrep', 'gitleaks', 'trivy_fs', 'npm_audit', 'zizmor', 'checkov', 'trivy_config', 'osv_scanner', 'install_guard', 'terraformer', 'zap', 'nuclei', 'strix', 'hexstrike']
   .map((s) => `      ${s}: { enabled: false }`)
   .join('\n')}
       prowler: { enabled: true }

@@ -38,6 +38,7 @@ import { gitRepoProblem } from './git-repo.js';
 import type { ScanExecResult, ScanExecutor, ScannerId } from './pipeline.js';
 import { runZapScan, type ZapFetch } from '../dast/zap-runner.js';
 import { runProwlerScan } from '../cspm/prowler-runner.js';
+import { runInstallGuard } from './install-guard.js';
 import {
   CHECKOV_MAX_CRASH_RETRIES,
   CHECKOV_MAX_EXCLUSIONS,
@@ -48,6 +49,14 @@ import {
   type CheckovExclusion,
 } from './checkov-run.js';
 import { buildScannerEnv, createScannerScratch, pickEnv, removeBestEffort, writeSafeDirectories, type ScannerScratch } from './scanner-env.js';
+import {
+  OSV_NOT_INSTALLED_NOTE,
+  OSV_OWN_CONFIG,
+  osvEnv,
+  osvNothingScannedExit,
+  osvStderrVerdict,
+  relativizeOsvReport,
+} from './osv-run.js';
 
 export interface ScannerCmd {
   kind: 'path' | 'url';
@@ -171,6 +180,25 @@ export interface ScannerCmd {
    * run's note. Anything else stays FAILED.
    */
   crashedOn?: (stderr: string, cwd: string) => CheckovExclusion[];
+  /**
+   * Judged before the exit code and the report: the tool's stderr says part of the input was not read
+   * although the exit looks fine (osv-scanner: "Error during extraction" with exit 0/1/128). `failed` FAILS
+   * the run; `note` lets it go on and names what was left out (files the operator's exclude_paths
+   * leaves out); `acceptExit` lists exit codes the note also accepts (osv-scanner exits 127 when an
+   * excluded lockfile is its only error and nothing was found). null = nothing in stderr to judge.
+   */
+  stderrVerdict?: (stderr: string, cwd: string, profile: Profile) => { failed: string } | { note: string; acceptExit?: number[] } | null;
+  /**
+   * Rewrites the report after an accepted exit, before the adapter (osv-scanner: absolute paths made
+   * relative to the target). A throw FAILS the run with its message (a path outside the target, a
+   * report that is not the tool's shape, a findings exit with nothing found).
+   */
+  report?: (text: string, cwd: string, status: number) => string;
+  /**
+   * When the binary is not installed: a skip reason instead of the FAILED "cannot run" (osv_scanner
+   * turned on by default with its key left out — spec 2026-12-09 §D2). null = FAILED as usual.
+   */
+  missingBinarySkip?: (profile: Profile) => string | null;
 }
 
 /**
@@ -653,6 +681,37 @@ export const SCANNER_CMDS: Partial<Record<ScannerId, ScannerCmd>> = {
     nothingToScan: (cwd) => (hasZizmorCandidate(cwd) ? null : ZIZMOR_NOTHING_NOTE),
     nothingScannedExit: zizmorNothingScannedExit,
   },
+  // osv-scanner v2.7.1 (spec 2026-12-09 §B): known malicious packages (MAL-) in the lockfiles.
+  // --offline: the dependency list never leaves the machine; --download-offline-databases fetches
+  // only the DBs of the ecosystems the lockfiles use into OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY.
+  // --no-resolve: no registry lookups. ADR-0010: --no-ignore so the repo's .gitignore cannot hide a
+  // lockfile, and --config <empty scratch file> so the repo's osv-scanner.toml (any directory) cannot
+  // filter packages or vulnerabilities out.
+  // Exits: 0 nothing found, 1 found, 128 no package sources (ran with a note only when stderr says
+  // exactly that), 127 and others FAILED (127 also prints {"results":[]} when the DB is missing).
+  // stderr extraction errors FAIL the run whatever the exit (§B4). No own timeoutMs: the DB download
+  // is bounded by the default path cap, like trivy's.
+  osv_scanner: {
+    kind: 'path',
+    setup: (scratch) => writeFileSync(join(scratch, OSV_OWN_CONFIG), ''),
+    argv: (p, _profile, _env, _cwd, scratch) => {
+      // fail closed: without the scratch dir osv-scanner would read the repo's osv-scanner.toml.
+      if (scratch === undefined) throw new Error('osv-scanner argv needs the scanner scratch dir (ADR-0010)');
+      return [
+        'osv-scanner', 'scan', 'source', '-r', '--offline', '--download-offline-databases', '--no-resolve', '--no-ignore',
+        '--config', join(scratch, OSV_OWN_CONFIG),
+        '--format', 'json', '--output-file', REPORT_PATH,
+        p,
+      ];
+    },
+    env: osvEnv,
+    reportFile: true,
+    okExit: (s) => s === 0 || s === 1,
+    nothingScannedExit: osvNothingScannedExit,
+    stderrVerdict: osvStderrVerdict,
+    report: relativizeOsvReport,
+    missingBinarySkip: (profile) => (profile.scanners.osv_scanner.implicit === true ? OSV_NOT_INSTALLED_NOTE : null),
+  },
   nuclei: {
     kind: 'url',
     env: (parent) => pickEnv(parent, ['NUCLEI_TEMPLATES_DIR']),
@@ -911,6 +970,22 @@ export function realExecutor(
       if (scanner === 'prowler') {
         return runProwlerScan(profile, env);
       }
+      // install_guard reads the repo's workflow files in-process (no binary, no child process), so it is
+      // not in SCANNER_CMDS. It gets the same refusal of an unreadable or empty target as the path
+      // scanners below, before anything is read (spec 2026-12-09 §C1).
+      if (scanner === 'install_guard') {
+        const cwd = repoPath;
+        try {
+          readdirSync(cwd);
+        } catch (e) {
+          const detail = e instanceof Error ? e.message : String(e);
+          return { scanner, ok: false, failedReason: `scan target ${cwd} is unreadable (treating as an empty scan): ${detail}` };
+        }
+        if (!hasScannableFile(cwd)) {
+          return { scanner, ok: false, failedReason: `scan target ${cwd} is empty (no scannable files); refusing to report a clean scan` };
+        }
+        return runInstallGuard(cwd);
+      }
       const cmd = SCANNER_CMDS[scanner];
       if (!cmd) {
         return { scanner, ok: false, skippedReason: 'no runner wired for this scanner' };
@@ -1002,6 +1077,8 @@ function runInScratch(
   const okExit = cmd.okExit ?? ((s: number) => s === 0);
   const chunks: string[] = [];
   let nothingScannedNote: string | null = null;
+  // Notes from stderrVerdict (files the operator's exclude_paths leaves out), added to the ran result.
+  const stderrNotes: string[] = [];
   // Entries the tool must skip (checkov): found before the run, plus files it crashes on.
   const excluded: CheckovExclusion[] = cmd.kind === 'path' && cmd.excludeBeforeRun ? cmd.excludeBeforeRun(cwd) : [];
   if (excluded.length > CHECKOV_MAX_EXCLUSIONS) {
@@ -1072,6 +1149,10 @@ function runInScratch(
       if ((proc.error as NodeJS.ErrnoException).code === 'ETIMEDOUT') {
         return { scanner, ok: false, failedReason: `${bin} exceeded the ${timeoutMs}ms timeout and was killed` };
       }
+      // A scanner the operator did not ask for by name (osv_scanner on by default with its key left
+      // out, §D2) is skipped with a note when its binary is not installed.
+      const skip = (proc.error as NodeJS.ErrnoException).code === 'ENOENT' ? cmd.missingBinarySkip?.(profile) : null;
+      if (skip) return { scanner, ok: false, skippedReason: skip };
       // A configured scanner whose binary is missing/unspawnable is a scan gap,
       // not a benign skip. Report FAILED (reason names the binary) so the baseline is kept and
       // the run exits 2 — a disappeared scanner must not read as "clean".
@@ -1093,7 +1174,11 @@ function runInScratch(
     // acceptable set means it crashed; any bytes it flushed are partial/garbage and must
     // not reach the adapter. Report FAILED (baseline kept, run exits 2).
     const status = proc.status;
-    if (!okExit(status)) {
+    // stderr that says part of the input was not read outranks the exit code (osv-scanner keeps 0/1/128).
+    const verdict = cmd.stderrVerdict?.(proc.stderr ?? '', cwd, profile);
+    if (verdict && 'failed' in verdict) return { scanner, ok: false, failedReason: verdict.failed };
+    if (verdict) stderrNotes.push(verdict.note);
+    if (!okExit(status) && !(verdict?.acceptExit?.includes(status) ?? false)) {
       const nothing = cmd.nothingScannedExit?.(status, proc.stderr ?? '');
       if (nothing) {
         nothingScannedNote = nothing;
@@ -1109,7 +1194,7 @@ function runInScratch(
     // An exit code that ASSERTS findings (gitleaks 1) paired with an empty report is
     // a contradiction — the same code is returned for a partial scan that saw nothing. Trust
     // neither side; FAIL so the baseline is kept instead of diffed against a phantom clean run.
-    const reportText = fileReport !== null ? fileReport : (proc.stdout ?? '');
+    let reportText = fileReport !== null ? fileReport : (proc.stdout ?? '');
     const trimmedReport = reportText.trim();
     if (cmd.findingsExit?.(status) && isEmptyReport(trimmedReport)) {
       return {
@@ -1118,14 +1203,25 @@ function runInScratch(
         failedReason: `${bin} exited ${status} (a findings exit code) but the report is empty — partial or unreadable scan, output untrustworthy`,
       };
     }
+    if (trimmedReport.length > 0 && cmd.report) {
+      try {
+        reportText = cmd.report(reportText, cwd, status);
+      } catch (e) {
+        return { scanner, ok: false, failedReason: e instanceof Error ? e.message : String(e) };
+      }
+    }
     if (trimmedReport.length > 0) chunks.push(reportText);
   }
+  const withNotes = (note: string | null): string | undefined => {
+    const all = [...(note === null ? [] : [note]), ...stderrNotes];
+    return all.length > 0 ? all.join('; ') : undefined;
+  };
   // Empty stdout is only a legitimate "zero findings" result for streaming
   // matchers that go silent on a clean scan (allowEmpty, e.g. nuclei). For every other tool an
   // empty report after an acceptable exit means the process died before writing — FAIL so the
   // baseline is kept instead of being overwritten with a false "0 findings".
   if (chunks.length === 0 && nothingScannedNote !== null) {
-    return { scanner, ok: true, raw: '', note: nothingScannedNote };
+    return { scanner, ok: true, raw: '', note: withNotes(nothingScannedNote)! };
   }
   if (chunks.length === 0 && !cmd.allowEmpty) {
     const bin = cmd.argv(targets[0]!, profile, env, cwd, scratchDir)[0];
@@ -1139,9 +1235,10 @@ function runInScratch(
   // tools empty output is a real zero-findings result — return ok with raw='' so the baseline
   // is diffed, not carried forward as if the scan never ran.
   if (excluded.length > 0) {
-    return { scanner, ok: true, raw: chunks.join('\n'), note: checkovExclusionNote(excluded), partial: true };
+    return { scanner, ok: true, raw: chunks.join('\n'), note: withNotes(checkovExclusionNote(excluded))!, partial: true };
   }
-  return { scanner, ok: true, raw: chunks.join('\n') };
+  const note = withNotes(null);
+  return note === undefined ? { scanner, ok: true, raw: chunks.join('\n') } : { scanner, ok: true, raw: chunks.join('\n'), note };
 }
 
 /**

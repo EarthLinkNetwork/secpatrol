@@ -144,7 +144,7 @@ describe('ChildProcessLauncher', () => {
     expect(existsSync(join(stateDir, 'p-proj-a', 'reports', 'report.json'))).toBe(true);
   });
 
-  it('the child env is exactly the buildScannerEnv allowlist plus the four variables', async () => {
+  it('the child env is exactly the buildScannerEnv allowlist plus the five variables', async () => {
     await makeProject('proj-a', pathSource('a'));
     const l = launcher(stubCli({ exit: 0 }));
     const r = (await l.start('proj-a')) as { runId: string };
@@ -152,7 +152,8 @@ describe('ChildProcessLauncher', () => {
     const out = join(outRoot, 'admin', 'proj-a', r.runId);
     const env = JSON.parse(readFileSync(join(out, 'env.json'), 'utf8')) as Record<string, string>;
     const trivyCache = join(adminStateDir(stateDir), 'trivy-cache');
-    const expected = buildScannerEnv(PARENT_ENV, { home: '/h', tmp: '/t' }, { SECSCAN_STATE_DIR: stateDir, SECSCAN_OUT_DIR: out, NO_COLOR: '1', TRIVY_CACHE_DIR: trivyCache });
+    const osvCache = join(adminStateDir(stateDir), 'osv-cache');
+    const expected = buildScannerEnv(PARENT_ENV, { home: '/h', tmp: '/t' }, { SECSCAN_STATE_DIR: stateDir, SECSCAN_OUT_DIR: out, NO_COLOR: '1', TRIVY_CACHE_DIR: trivyCache, OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY: osvCache });
     // Platform-added variables of the child itself (none on Linux) are ignored by name prefix.
     const keys = Object.keys(env).filter((k) => !k.startsWith('__CF'));
     expect(keys.sort()).toEqual(Object.keys(expected).sort());
@@ -166,6 +167,9 @@ describe('ChildProcessLauncher', () => {
     // not fit the admin's 2g tmpfs, and it survives the run so the next run does not download it again.
     expect(env.TRIVY_CACHE_DIR).toBe(trivyCache);
     expect(statSync(trivyCache).isDirectory()).toBe(true);
+    // osv-scanner's DBs likewise (spec 2026-12-09 §B3).
+    expect(env.OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY).toBe(osvCache);
+    expect(statSync(osvCache).isDirectory()).toBe(true);
     // The scratch home of the run is gone afterwards.
     expect(existsSync(env.HOME!)).toBe(false);
   });
@@ -180,6 +184,18 @@ describe('ChildProcessLauncher', () => {
     expect(env.TRIVY_CACHE_DIR).toBe(own);
     expect(statSync(own).isDirectory()).toBe(true);
     expect(existsSync(join(adminStateDir(stateDir), 'trivy-cache'))).toBe(false);
+  });
+
+  it("the admin's own OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY wins over the default under the state dir", async () => {
+    await makeProject('proj-a', pathSource('a'));
+    const own = join(base, 'osv-cache-volume');
+    const l = launcher(stubCli({ exit: 0 }), { parentEnv: { ...PARENT_ENV, OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY: own } });
+    const r = (await l.start('proj-a')) as { runId: string };
+    await l.settled('proj-a');
+    const env = JSON.parse(readFileSync(join(outRoot, 'admin', 'proj-a', r.runId, 'env.json'), 'utf8')) as Record<string, string>;
+    expect(env.OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY).toBe(own);
+    expect(statSync(own).isDirectory()).toBe(true);
+    expect(existsSync(join(adminStateDir(stateDir), 'osv-cache'))).toBe(false);
   });
 
   it('the lock stops a second run of the same project until the first ends', async () => {

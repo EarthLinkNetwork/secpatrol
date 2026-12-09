@@ -32,6 +32,8 @@ profiles:
       zizmor: { enabled: true }
       checkov: { enabled: false }
       trivy_config: { enabled: false }
+      osv_scanner: { enabled: true }
+      install_guard: { enabled: true }
       terraformer: { enabled: false }
       prowler: { enabled: false }
       zap: { enabled: false }
@@ -99,6 +101,8 @@ profiles:
       zizmor: { enabled: false }
       checkov: { enabled: false }
       trivy_config: { enabled: false }
+      osv_scanner: { enabled: false }
+      install_guard: { enabled: false }
       terraformer: { enabled: false }
       prowler: { enabled: false }
       # ZAP is the DAST engine and the compose `zap` service wires a live
@@ -172,6 +176,8 @@ profiles:
       zizmor: { enabled: true }
       checkov: { enabled: false }
       trivy_config: { enabled: false }
+      osv_scanner: { enabled: true }
+      install_guard: { enabled: true }
       terraformer: { enabled: false }
       prowler: { enabled: false }
       zap: { enabled: false }

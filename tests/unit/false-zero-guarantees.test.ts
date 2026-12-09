@@ -26,6 +26,8 @@ import type { ScanState, StateEntry } from '../../src/core/state.js';
 
 const ALL_SCANNERS = [
   'semgrep', 'gitleaks', 'trivy_fs', 'npm_audit', 'zizmor', 'checkov', 'trivy_config',
+  'osv_scanner',
+  'install_guard',
   'terraformer', 'prowler', 'zap', 'nuclei', 'strix', 'hexstrike',
 ] as const;
 

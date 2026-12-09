@@ -69,6 +69,8 @@ const SCANNERS = `
       zizmor: { enabled: false }
       checkov: { enabled: false }
       trivy_config: { enabled: false }
+      osv_scanner: { enabled: false }
+      install_guard: { enabled: false }
       terraformer: { enabled: false }
       prowler: { enabled: false }
       zap: { enabled: false }

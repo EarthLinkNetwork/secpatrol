@@ -242,9 +242,10 @@ describe('POST /api/projects', () => {
     const p = parsed.config!.profiles['p-shop']!;
     expect(p.target.repo.path).toBe(join(realScanRoot(), 'shop'));
     expect(p.notify.github_issue.enabled).toBe(false);
-    // No lockfile in the folder: npm_audit is left out of "parts".
+    // No lockfile in the folder: npm_audit is left out of "parts". osv_scanner stays: without a lockfile it runs
+    // and says so in a note instead of failing (spec 2026-12-09 §B4).
     const on = Object.entries(p.scanners).filter(([, v]) => (v as { enabled: boolean }).enabled).map(([k]) => k);
-    expect(on.sort()).toEqual(['gitleaks', 'trivy_fs']);
+    expect(on.sort()).toEqual(['gitleaks', 'osv_scanner', 'trivy_fs']);
 
     const g = await api('GET', '/api/projects/shop');
     expect(g.status).toBe(200);

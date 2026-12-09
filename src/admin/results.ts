@@ -8,9 +8,10 @@ import type { ReasonCategory } from '../core/history.js';
 import { buildDashboardData, DEFAULT_MAX_FINDINGS, type CellState, type DashboardData } from '../dashboard/data.js';
 import { loadStore } from '../dashboard/load.js';
 import { SCANNER_FINDING_NAMES } from '../core/pipeline.js';
+import { DEFAULTED_SCANNERS } from '../config/schema.js';
 import { ALL_SCANNERS, type ScannerChoice } from '../init/wizard.js';
 import type { RunStatus } from './launch.js';
-import { profileName, SCOPE_SCANNERS, type ScopeId } from './projects.js';
+import { profileName, SCOPE_IDS, SCOPE_SCANNERS, type ScopeId } from './projects.js';
 
 export const SEVERITIES: readonly Severity[] = ['critical', 'high', 'medium', 'low', 'info'];
 
@@ -133,8 +134,21 @@ function disabledReason(id: ScannerChoice, facts: CoverageProject['facts']): Sca
   return 'not_checked';
 }
 
+/**
+ * A defaulted scanner the project record does not list but the report shows working: a key-less install_guard /
+ * osv_scanner of a project made before those keys existed runs by the config default (spec 2026-12-09 §D1,
+ * §D3), so the screen shows what the report says instead of "disabled".
+ */
+function ranByDefault(id: ScannerChoice, cells: ScannerCells, project: CoverageProject): boolean {
+  if (project.scanners.includes(id) || !(DEFAULTED_SCANNERS as readonly string[]).includes(id)) return false;
+  const state = cells[id]?.state;
+  return state !== undefined && state !== 'disabled' && state !== 'no-record' && state !== 'unreadable';
+}
+
 function rowOf(id: ScannerChoice, scope: ScopeId, cells: ScannerCells, project: CoverageProject): ScannerRow {
-  if (!project.scanners.includes(id)) return { id, scope, state: 'disabled', reason: disabledReason(id, project.facts) };
+  if (!project.scanners.includes(id) && !ranByDefault(id, cells, project)) {
+    return { id, scope, state: 'disabled', reason: disabledReason(id, project.facts) };
+  }
   const cell = cells[id] ?? { state: 'no-record' as const, category: null };
   const state = ROW_STATE[cell.state];
   if (state === 'skipped' || state === 'failed') return { id, scope, state, reason: cell.category ?? 'other' };
@@ -147,7 +161,21 @@ export function coverageOf(cells: ScannerCells | null, reportAt: string | null, 
   if (cells === null || reportAt === null) return { ofRun: null, outcome: 'unknown', scanners: [] };
   const scanners: ScannerRow[] = [];
   for (const scope of project.scope) for (const id of SCOPE_SCANNERS[scope]) scanners.push(rowOf(id, scope, cells, project));
-  const used = project.scanners.map((id) => ROW_STATE[(cells[id] ?? { state: 'no-record' as const }).state]);
+  // A scanner running by the config default counts when it ran or failed (a failure must not read "complete");
+  // one it skipped or could not run (e.g. not implemented) does not lower a project that never asked for it.
+  // That holds whether or not its scope row was chosen: a key-less install_guard / osv_scanner runs whenever a
+  // repo-reading scanner does (§D1), so one outside the chosen rows gets a row of its own scope here.
+  const byDefault = ALL_SCANNERS.filter((id) => ranByDefault(id, cells, project)).filter((id) => {
+    const s = ROW_STATE[cells[id]!.state];
+    return s === 'ran' || s === 'partial' || s === 'failed';
+  });
+  const shown = new Set(scanners.map((r) => r.id));
+  for (const id of byDefault) {
+    if (shown.has(id)) continue;
+    const scope = SCOPE_IDS.find((s) => SCOPE_SCANNERS[s].includes(id));
+    if (scope !== undefined) scanners.push(rowOf(id, scope, cells, project));
+  }
+  const used = [...project.scanners, ...byDefault].map((id) => ROW_STATE[(cells[id] ?? { state: 'no-record' as const }).state]);
   const allRan = used.every((s) => s === 'ran');
   const someRan = used.some((s) => s === 'ran' || s === 'partial');
   let outcome: Coverage['outcome'] = 'none';

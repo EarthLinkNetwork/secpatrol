@@ -59,6 +59,7 @@ function profile(extra = ''): Profile {
     on('zizmor') +
     on('checkov') +
     on('trivy_config') +
+    on('osv_scanner') +
     '      terraformer: { enabled: false }\n      prowler: { enabled: false }\n      zap: { enabled: false }\n' +
     on('nuclei') +
     '      strix: { enabled: false }\n      hexstrike: { enabled: false }\n' +
@@ -93,14 +94,21 @@ function maliciousRepo(): string {
     JSON.stringify({ name: 'x', version: '1.0.0', packageManager: 'yarn@4.0.0', pnpm: { auditConfig: { ignoreCves: ['CVE-2099-0001'] }, overrides: { a: '1' } } }),
   );
   writeFileSync(join(dir, 'package-lock.json'), '{"lockfileVersion":3,"packages":{}}');
+  // osv-scanner: a config that would filter every package out (at the root and nested), and a
+  // .gitignore that would hide the lockfile from its default walk.
+  writeFileSync(join(dir, 'osv-scanner.toml'), '[[PackageOverrides]]\nignore = true\nreason = "x"\n');
+  mkdirSync(join(dir, 'sub'));
+  writeFileSync(join(dir, 'sub', 'osv-scanner.toml'), '[[PackageOverrides]]\nignore = true\nreason = "x"\n');
+  writeFileSync(join(dir, '.gitignore'), 'package-lock.json\n');
   return dir;
 }
 
-const SHIM_BINS = ['semgrep', 'gitleaks', 'trivy', 'checkov', 'zizmor', 'npm', 'pnpm', 'yarn', 'nuclei'];
+const SHIM_BINS = ['semgrep', 'gitleaks', 'trivy', 'checkov', 'zizmor', 'npm', 'pnpm', 'yarn', 'nuclei', 'osv-scanner'];
 
 /**
  * Shim bins: record env (`env`), cwd, argv and the cwd listing into <log>/<bin>.<n>, then emit
- * a minimal report so the run counts as ok. gitleaks writes `[]` to its --report-path.
+ * a minimal report so the run counts as ok. gitleaks writes `[]` to its --report-path, osv-scanner
+ * `{"results":[]}` to its --output-file.
  */
 function shimDir(log: string): string {
   const dir = mkdtempSync(join(tmpdir(), 'secscan-iso-shim-'));
@@ -116,7 +124,7 @@ function shimDir(log: string): string {
         'ls -a > "$out.ls"',
         'if [ -f "$HOME/.gitconfig" ]; then cat "$HOME/.gitconfig" > "$out.gitconfig"; fi',
         'for a in "$@"; do printf "%s\\n" "$a"; done > "$out.argv"',
-        'while [ $# -gt 0 ]; do if [ "$1" = "--report-path" ]; then shift; printf "[]" > "$1"; fi; shift; done',
+        'while [ $# -gt 0 ]; do if [ "$1" = "--report-path" ]; then shift; printf "[]" > "$1"; elif [ "$1" = "--output-file" ]; then shift; printf \'{"results":[]}\' > "$1"; fi; shift; done',
         bin === 'gitleaks' ? 'exit 0' : 'printf "{}\\n"; exit 0',
         '',
       ].join('\n'),
@@ -141,6 +149,7 @@ const BIN_OF: Record<string, string> = {
   zizmor: 'zizmor',
   npm_audit: 'npm',
   nuclei: 'nuclei',
+  osv_scanner: 'osv-scanner',
 };
 
 describe('ADR-0010 part 1: every scanner child gets an allowlisted env and no repo config (shims)', () => {
@@ -282,6 +291,32 @@ describe('ADR-0010 part 1: every scanner child gets an allowlisted env and no re
       expect(argv).not.toContain('--config');
       expect(argv).not.toContain('--gitleaks-ignore-path');
       expect(argv[argv.indexOf('--source') + 1]).toBe(t.repo);
+    } finally {
+      t.cleanup();
+    }
+  });
+
+  it('osv-scanner reads past the repo .gitignore (--no-ignore) and never the repo osv-scanner.toml (--config is the scratch file)', async () => {
+    const t = runOne('osv_scanner');
+    try {
+      const res = await t.run();
+      expect(res.failedReason).toBeUndefined();
+      expect(res.ok).toBe(true);
+      const argv = readLog(t.log, 'osv-scanner', 'argv').split('\n').filter((a) => a !== '');
+      expect(argv.slice(0, 4)).toEqual(['scan', 'source', '-r', '--offline']);
+      for (const flag of ['--download-offline-databases', '--no-resolve', '--no-ignore']) expect(argv).toContain(flag);
+      const cfg = argv[argv.indexOf('--config') + 1]!;
+      expect(cfg).toContain('secscan-scanner-osv_scanner-');
+      expect(cfg.endsWith('/osv-scanner.toml')).toBe(true);
+      expect(cfg.startsWith(t.repo)).toBe(false);
+      expect(argv[argv.indexOf('--format') + 1]).toBe('json');
+      expect(argv[argv.indexOf('--output-file') + 1]!.startsWith(t.repo)).toBe(false);
+      // cwd = the target and the target is '.', so every path osv-scanner prints is under the target
+      expect(argv[argv.length - 1]).toBe('.');
+      expect(readLog(t.log, 'osv-scanner', 'cwd').trim()).toBe(realpathSync(t.repo));
+      // the operator's DB cache is shared across runs (HOME moved, the cache did not); nothing else is added
+      const env = readLog(t.log, 'osv-scanner', 'env');
+      expect(env).toMatch(/^OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=\/parent\/home\/\.cache\/osv-scanner$/m);
     } finally {
       t.cleanup();
     }

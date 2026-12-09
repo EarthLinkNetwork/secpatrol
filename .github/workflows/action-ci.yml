@@ -30,6 +30,21 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22.23.4'
+      # Every npm install in this job runs through this pinned, sha256-checked safe-chain binary, called by
+      # its literal path (nothing on PATH or GITHUB_PATH). Same version and sha256 as docker/checksums.txt.
+      - name: fetch safe-chain (pinned, sha256-checked)
+        shell: bash
+        env:
+          SAFE_CHAIN_VERSION: '1.5.30'
+          SAFE_CHAIN_SHA256: ad551abb1d6450150a2687f3e8f72c1d584a7d6f436c911956cba9a2005fdc42
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/safe-chain"
+          cd "$RUNNER_TEMP/safe-chain"
+          curl -fsSL --connect-timeout 30 --retry 5 --retry-delay 10 --retry-all-errors -o safe-chain \
+            "https://github.com/AikidoSec/safe-chain/releases/download/${SAFE_CHAIN_VERSION}/safe-chain-linuxstatic-x64"
+          echo "${SAFE_CHAIN_SHA256}  safe-chain" | sha256sum -c -
+          chmod 0755 safe-chain
       # The admin e2e (tests/e2e/admin.e2e.test.ts) scans with gitleaks: two projects at once, and the
       # CLI run + dashboard on the same store (docs/specs/admin-ui-min.md §8.2). Same version and
       # checksum as .github/actions/scan/action.yml, into $RUNNER_TEMP (no sudo).
@@ -54,13 +69,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm ci
+          "$RUNNER_TEMP/safe-chain/safe-chain" npm safe-chain-verify
+          for attempt in 1 2 3; do
+            "$RUNNER_TEMP/safe-chain/safe-chain" npm ci --ignore-scripts --cache "$RUNNER_TEMP/npm-cache" --no-audit --no-fund && break
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "install failed (attempt $attempt of 3), retrying in 10s" >&2
+            sleep 10
+          done
           # GitHub-hosted runners have docker compose: there the compose check of the admin service
           # (tests/unit/admin-compose.test.ts) must also run `docker compose config`, not skip it.
           if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then export SECPATROL_REQUIRE_COMPOSE=1; fi
           # gitleaks was installed above: the admin e2e scans must run here, never skip.
           export SECPATROL_REQUIRE_GITLEAKS=1
-          npx vitest run
+          npx --no-install vitest run
           # Both tsconfig files: the sources and the browser tests (tsconfig.browser.json).
           npm run typecheck
       # ADR-0008: the dashboard page in a real browser (chromium via the pinned playwright
@@ -77,13 +98,13 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
-            npx playwright install --with-deps chromium
+            npx --no-install playwright install --with-deps chromium
           else
-            npx playwright install chromium
+            npx --no-install playwright install chromium
           fi
           # The docker admin browser test has its own job (admin-browser) below; the admin UI harness
           # (docs/specs/admin-ui-min.md §10.11) runs in-process with a stub launcher and needs no docker.
-          npx vitest run -c vitest.browser.config.ts tests/browser/dashboard.browser.ts tests/browser/admin-ui.browser.ts
+          npx --no-install vitest run -c vitest.browser.config.ts tests/browser/dashboard.browser.ts tests/browser/admin-ui.browser.ts
       # 回帰の test: scan action の dotvault モードは、呼び出し側の
       # workspace に project-config.json が無くても `dotvault run -p <project> -E <env>` が動く版で無いと
       # VALIDATION_ERROR で落ちる (0.16.0 より古い版はそうなる・0.16.0 以上は -p/-E だけで認証の段へ進む)。
@@ -106,7 +127,13 @@ jobs:
           fi
           mkdir -p "$RUNNER_TEMP/dotvault"
           cp "$DV/package.json" "$DV/package-lock.json" "$RUNNER_TEMP/dotvault/"
-          npm ci --prefix "$RUNNER_TEMP/dotvault" --ignore-scripts --omit=optional --no-audit --no-fund
+          "$RUNNER_TEMP/safe-chain/safe-chain" npm safe-chain-verify
+          for attempt in 1 2 3; do
+            "$RUNNER_TEMP/safe-chain/safe-chain" npm ci --prefix "$RUNNER_TEMP/dotvault" --ignore-scripts --omit=optional --cache "$RUNNER_TEMP/npm-cache" --no-audit --no-fund && break
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "install failed (attempt $attempt of 3), retrying in 10s" >&2
+            sleep 10
+          done
       - name: without project-config.json and without a token, dotvault run fails at AUTH_REQUIRED, not VALIDATION_ERROR
         if: ${{ !cancelled() && steps.dv-install.outcome == 'success' }}
         shell: bash
@@ -147,6 +174,19 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22.23.4'
+      - name: fetch safe-chain (pinned, sha256-checked)
+        shell: bash
+        env:
+          SAFE_CHAIN_VERSION: '1.5.30'
+          SAFE_CHAIN_SHA256: ad551abb1d6450150a2687f3e8f72c1d584a7d6f436c911956cba9a2005fdc42
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/safe-chain"
+          cd "$RUNNER_TEMP/safe-chain"
+          curl -fsSL --connect-timeout 30 --retry 5 --retry-delay 10 --retry-all-errors -o safe-chain \
+            "https://github.com/AikidoSec/safe-chain/releases/download/${SAFE_CHAIN_VERSION}/safe-chain-linuxstatic-x64"
+          echo "${SAFE_CHAIN_SHA256}  safe-chain" | sha256sum -c -
+          chmod 0755 safe-chain
       - name: admin browser test
         shell: bash
         env:
@@ -158,13 +198,19 @@ jobs:
           set -euo pipefail
           docker version --format '{{.Server.Version}}'
           docker compose version
-          npm ci
+          "$RUNNER_TEMP/safe-chain/safe-chain" npm safe-chain-verify
+          for attempt in 1 2 3; do
+            "$RUNNER_TEMP/safe-chain/safe-chain" npm ci --ignore-scripts --cache "$RUNNER_TEMP/npm-cache" --no-audit --no-fund && break
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "install failed (attempt $attempt of 3), retrying in 10s" >&2
+            sleep 10
+          done
           if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
-            npx playwright install --with-deps chromium
+            npx --no-install playwright install --with-deps chromium
           else
-            npx playwright install chromium
+            npx --no-install playwright install chromium
           fi
-          npx vitest run -c vitest.browser.config.ts tests/browser/admin.browser.ts
+          npx --no-install vitest run -c vitest.browser.config.ts tests/browser/admin.browser.ts
         # Screens of each step for human review next to the mock (§8.2); not part of the pass line.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ always() }}
@@ -296,6 +342,8 @@ jobs:
                 zizmor: { enabled: false }
                 checkov: { enabled: false }
                 trivy_config: { enabled: false }
+                osv_scanner: { enabled: false }
+                install_guard: { enabled: false }
                 terraformer: { enabled: false }
                 prowler: { enabled: false }
                 zap: { enabled: false }
@@ -326,6 +374,7 @@ jobs:
           command -v zizmor | grep -q 'scanners-venv'
           command -v gitleaks | grep -q 'scanners-bin'
           command -v trivy | grep -q 'scanners-bin'
+          command -v osv-scanner | grep -q 'scanners-bin'
           prowler --version
           semgrep --version
 
@@ -358,6 +407,8 @@ jobs:
                 zizmor: { enabled: false }
                 checkov: { enabled: false }
                 trivy_config: { enabled: false }
+                osv_scanner: { enabled: false }
+                install_guard: { enabled: false }
                 terraformer: { enabled: false }
                 prowler: { enabled: false }
                 zap: { enabled: false }
@@ -421,6 +472,8 @@ jobs:
                 zizmor: { enabled: false }
                 checkov: { enabled: false }
                 trivy_config: { enabled: false }
+                osv_scanner: { enabled: false }
+                install_guard: { enabled: false }
                 terraformer: { enabled: false }
                 prowler: { enabled: false }
                 zap: { enabled: false }
@@ -501,6 +554,8 @@ jobs:
                 zizmor: { enabled: true }
                 checkov: { enabled: false }
                 trivy_config: { enabled: false }
+                osv_scanner: { enabled: true }
+                install_guard: { enabled: true }
                 terraformer: { enabled: false }
                 prowler: { enabled: false }
                 zap: { enabled: false }

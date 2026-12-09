@@ -8,7 +8,7 @@ import { globMatch } from './ignore.js';
 
 /**
  * Finding-level names of the scanners that read the repository tree (cmd.kind === 'path' in
- * exec.ts). Only these findings carry a repo-relative path an exclude glob can name. prowler (the
+ * exec.ts, plus the in-process install_guard). Only these findings carry a repo-relative path an exclude glob can name. prowler (the
  * path is an ARN), zap and nuclei (URLs) are not here and are never excluded.
  */
 export const REPO_FINDING_NAMES: ReadonlySet<string> = new Set([
@@ -19,6 +19,8 @@ export const REPO_FINDING_NAMES: ReadonlySet<string> = new Set([
   'trivy-config',
   'checkov',
   'zizmor',
+  'osv-scanner',
+  'install-guard',
 ]);
 
 /** A report is flagged when more than this share of the repo scanners' findings is excluded. */

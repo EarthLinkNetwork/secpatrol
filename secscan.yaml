@@ -48,6 +48,8 @@ profiles:
       zizmor: { enabled: true }                         # GitHub Actions workflow audit
       checkov: { enabled: false }                       # IaC misconfig (enable for terraform/k8s repos)
       trivy_config: { enabled: false }                  # IaC/Dockerfile misconfig
+      osv_scanner: { enabled: true }                    # known malicious packages in lockfiles
+      install_guard: { enabled: true }                  # CI installs without the safe-chain guard
       # --- cloud / infra (need credentials; off by default) ---
       terraformer: { enabled: false }
       prowler: { enabled: false }                       # AWS posture; use with target.aws
@@ -156,6 +158,8 @@ profiles:
       zizmor: { enabled: true }
       checkov: { enabled: false }
       trivy_config: { enabled: false }
+      osv_scanner: { enabled: true }
+      install_guard: { enabled: true }
       terraformer: { enabled: false }
       prowler: { enabled: false }
       zap: { enabled: false }
@@ -234,6 +238,8 @@ profiles:
       zizmor: { enabled: false }
       checkov: { enabled: false }
       trivy_config: { enabled: false }
+      osv_scanner: { enabled: false }
+      install_guard: { enabled: false }
       terraformer: { enabled: false }
       prowler: { enabled: false }
       # --- DAST: on for this profile ---
@@ -312,6 +318,8 @@ profiles:
       zizmor: { enabled: false }
       checkov: { enabled: false }
       trivy_config: { enabled: false }
+      osv_scanner: { enabled: false }
+      install_guard: { enabled: false }
       terraformer: { enabled: false }
       prowler: { enabled: true }   # the only scanner in this profile
       zap: { enabled: false }
@@ -411,6 +419,8 @@ profiles:
       zizmor: { enabled: true }
       checkov: { enabled: false }
       trivy_config: { enabled: false }
+      osv_scanner: { enabled: true }
+      install_guard: { enabled: true }
       terraformer: { enabled: false }
       prowler: { enabled: false }
       zap: { enabled: false }

@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { startAdmin, type StartedAdmin } from '../../src/admin/server.js';
 import type { ScryptParams } from '../../src/admin/auth.js';
 import type { RunStatus, ScanLauncher, StartResult } from '../../src/admin/launch.js';
-import { profileWith, repoExecutor, runInto, REPO_SCANNERS } from '../helpers/dashboard-store.js';
+import { ADMIN_SCANNERS, profileWith, repoExecutor, runInto } from '../helpers/dashboard-store.js';
 
 const FAST: ScryptParams = { N: 1024, r: 8, p: 1, keylen: 64, maxmem: 32 * 1024 * 1024 };
 const STDERR = 'SECRET-STDERR-1';
@@ -135,7 +135,7 @@ beforeEach(async () => {
     stateDir,
     outDir: join(base, 'out'),
     name: 'p-shop',
-    profile: profileWith(REPO_SCANNERS),
+    profile: profileWith(ADMIN_SCANNERS),
     executor: repoExecutor({ fail: ['trivy_fs'], failReason: `trivy exited 1: ${STDERR} timed out` }),
     now: REPORT_AT,
   });
@@ -158,6 +158,9 @@ describe('coverage in the API (§10.1)', () => {
     expect(cov.ofRun).toBe('run-1');
     expect(cov.outcome).toBe('partial');
     expect(cov.scanners.find((s) => s.id === 'trivy_fs')).toMatchObject({ state: 'failed', reason: 'exit-code' });
+    // Partial because of trivy_fs alone: every other check the project chose ran (the two added on 2026-12-09 too).
+    for (const s of cov.scanners.filter((x) => x.id !== 'trivy_fs')) expect(`${s.id}:${s.state}`).toBe(`${s.id}:ran`);
+    expect(cov.scanners.map((s) => s.id).sort()).toEqual([...ADMIN_SCANNERS].sort());
     expect((list.json.summary as { coverage: unknown }).coverage).toEqual(cov);
     for (const r of [one, list, await api('GET', '/api/projects')]) {
       expect(JSON.stringify(r.json)).not.toContain(STDERR);

@@ -24,7 +24,7 @@ const scanAction = parse(readFileSync(join(root, '.github', 'actions', 'scan', '
 describe('CI runs the admin e2e with gitleaks (§8.2)', () => {
   const steps = workflow.jobs.test.steps;
   const install = steps.findIndex((s) => /install gitleaks/.test(s.name ?? ''));
-  const tests = steps.findIndex((s) => /npx vitest run(\s|$)/m.test(s.run ?? '') && !/vitest\.browser/.test(s.run ?? ''));
+  const tests = steps.findIndex((s) => /npx (--no-install )?vitest run(\s|$)/m.test(s.run ?? '') && !/vitest\.browser/.test(s.run ?? ''));
 
   it('installs gitleaks before the vitest step, with the version and checksum of the scan action', () => {
     expect(install).toBeGreaterThanOrEqual(0);
@@ -40,7 +40,7 @@ describe('CI runs the admin e2e with gitleaks (§8.2)', () => {
     const run = steps[tests]!.run ?? '';
     const set = run.indexOf('export SECPATROL_REQUIRE_GITLEAKS=1');
     expect(set).toBeGreaterThanOrEqual(0);
-    expect(set).toBeLessThan(run.search(/npx vitest run/));
+    expect(set).toBeLessThan(run.search(/npx (--no-install )?vitest run/));
   });
 
   it('the e2e turns a missing gitleaks into a failure when SECPATROL_REQUIRE_GITLEAKS=1', () => {

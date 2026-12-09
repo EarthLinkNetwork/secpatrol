@@ -16,7 +16,7 @@ import { startAdmin, type StartedAdmin } from '../../src/admin/server.js';
 import type { RunStatus, ScanLauncher, StartResult } from '../../src/admin/launch.js';
 import type { ScryptParams } from '../../src/admin/auth.js';
 import type { ScanExecutor } from '../../src/core/pipeline.js';
-import { profileWith, repoExecutor, runInto, REPO_SCANNERS } from '../helpers/dashboard-store.js';
+import { ADMIN_SCANNERS, profileWith, repoExecutor, runInto } from '../helpers/dashboard-store.js';
 import { loadFixture } from '../helpers/fixtures.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -105,9 +105,9 @@ async function apiClient(inst: Instance) {
 }
 
 /** Writes p-<id>/reports/report.json and runs/index.json with the real run steps; returns the report time. */
-async function writeReport(inst: Instance, id: string, fail: Array<(typeof REPO_SCANNERS)[number]>, executor?: ScanExecutor): Promise<Date> {
+async function writeReport(inst: Instance, id: string, fail: Array<(typeof ADMIN_SCANNERS)[number]>, executor?: ScanExecutor): Promise<Date> {
   const now = new Date();
-  await runInto({ stateDir: inst.stateDir, outDir: join(tmp, 'rep-' + id + '-' + now.getTime()), name: 'p-' + id, profile: profileWith(REPO_SCANNERS), executor: executor ?? repoExecutor({ fail }), now });
+  await runInto({ stateDir: inst.stateDir, outDir: join(tmp, 'rep-' + id + '-' + now.getTime()), name: 'p-' + id, profile: profileWith(ADMIN_SCANNERS), executor: executor ?? repoExecutor({ fail }), now });
   return now;
 }
 /** §10.9: a finding title of exactly 300 characters (fictional). */
@@ -212,7 +212,7 @@ beforeAll(async () => {
   await writeReport(main, 'acme-shop', []);
   await writeReport(main, 'trivyfail', ['trivy_fs']);
   await writeReport(main, 'emptypart', [], emptyPartialExecutor());
-  await writeReport(main, 'noneran', [...REPO_SCANNERS]);
+  await writeReport(main, 'noneran', [...ADMIN_SCANNERS]);
   await writeReport(main, 'longtitle', [], longTitleExecutor());
   // An earlier report, so the run of the "complete" case reads as a new run over earlier results.
   for (const loc of LOCALES) await writeReport(main, 'end-complete-' + loc, []);
@@ -229,7 +229,14 @@ afterAll(async () => {
 describe('admin UI harness (§10.11)', () => {
   it('smoke: sign in and see the projects list', async () => {
     const { ctx, page, errors } = await newPage(main, 'en');
-    for (const id of ['acme-shop', 'trivyfail', 'polling']) await expect(page.getByRole('link', { name: id }).count()).resolves.toBeGreaterThan(0);
+    // The list is drawn when GET /api/projects answers, after the URL changes: wait for it, then count
+    // (count() alone does not wait and read 0 on a slower runner).
+    await page.locator('main table').first().waitFor();
+    for (const id of ['acme-shop', 'trivyfail', 'polling']) {
+      const link = page.getByRole('link', { name: id, exact: true });
+      await link.first().waitFor();
+      await expect(link.count()).resolves.toBe(1);
+    }
     expect(errors).toEqual([]);
     await ctx.close();
   });
@@ -365,7 +372,7 @@ describe('admin UI harness (§10.11)', () => {
         }
         await expect(page.locator('#run-status').textContent()).resolves.toBe('');
         if (ec.report === 'all') await writeReport(main, pid, []);
-        if (ec.report === 'nothing') await writeReport(main, pid, [...REPO_SCANNERS]);
+        if (ec.report === 'nothing') await writeReport(main, pid, [...ADMIN_SCANNERS]);
         main.launcher.states.set(pid, ended(ec.state, startedAt));
         await page.waitForFunction(() => (document.getElementById('run-status')?.textContent ?? '') !== '', undefined, { timeout: POLL_MS * 3 });
         const want = ec.withN ? fill(loc, ec.key, { n: await openOf(page, pid) }) : tx(loc, ec.key);

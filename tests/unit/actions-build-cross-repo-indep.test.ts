@@ -138,6 +138,13 @@ describe('build run script under the GitHub _actions layout (behavioral)', () =>
       `#!/bin/bash\nprintf '%s|%s\\n' "$(pwd)" "$*" >> "${npmLog}"\n`,
     );
     chmodSync(join(bin, 'npm'), 0o755);
+    // safe-chain shim at the literal path the step calls: answers the verify, runs the wrapped npm.
+    mkdirSync(join(base, 'runner-temp', 'safe-chain'), { recursive: true });
+    writeFileSync(
+      join(base, 'runner-temp', 'safe-chain', 'safe-chain'),
+      '#!/bin/bash\nif [ "$2" = safe-chain-verify ]; then exit 0; fi\nexec "$@"\n',
+    );
+    chmodSync(join(base, 'runner-temp', 'safe-chain', 'safe-chain'), 0o755);
   });
 
   afterEach(() => {
@@ -156,9 +163,15 @@ describe('build run script under the GitHub _actions layout (behavioral)', () =>
           SOURCE_PATH: sourcePath,
           GITHUB_ACTION_PATH: actionPath,
           GITHUB_OUTPUT: githubEnv,
+          RUNNER_TEMP: join(base, 'runner-temp'),
         },
       },
     );
+  }
+
+  /** The npm ci argv the safe-chain shim hands to npm (spec 2026-12-09 §A1-2). */
+  function npmCi(): string {
+    return `ci --ignore-scripts --cache ${join(base, 'runner-temp', 'npm-cache')} --no-audit --no-fund`;
   }
 
   function npmCalls(): Array<{ cwd: string; args: string }> {
@@ -177,7 +190,7 @@ describe('build run script under the GitHub _actions layout (behavioral)', () =>
     expect(proc.status).toBe(0);
     const realActionRoot = realpathSync(actionRepoRoot);
     const calls = npmCalls();
-    expect(calls.map((c) => c.args)).toEqual(['ci', 'run build']);
+    expect(calls.map((c) => c.args)).toEqual([npmCi(), 'run build']);
     for (const c of calls) {
       expect(c.cwd).toBe(realActionRoot);
       expect(c.cwd).not.toBe(realpathSync(consumerWs));
@@ -194,7 +207,7 @@ describe('build run script under the GitHub _actions layout (behavioral)', () =>
     expect(proc.status).toBe(0);
     const realVendored = realpathSync(vendored);
     const calls = npmCalls();
-    expect(calls.map((c) => c.args)).toEqual(['ci', 'run build']);
+    expect(calls.map((c) => c.args)).toEqual([npmCi(), 'run build']);
     // Both the action root and the override dir have a package.json, so only the npm cwd
     // distinguishes "override honoured" from "override silently dropped".
     for (const c of calls) expect(c.cwd).toBe(realVendored);

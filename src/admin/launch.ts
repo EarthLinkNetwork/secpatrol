@@ -381,12 +381,16 @@ export class ChildProcessLauncher implements ScanLauncher {
       // namespace, so it never meets a CLI profile's /state/<profile>/.
       const trivyCache = this.o.parentEnv.TRIVY_CACHE_DIR || join(adminStateDir(stateDir), 'trivy-cache');
       mkdirSync(trivyCache, { recursive: true, mode: DIR_MODE });
-      // G-11: the scanner allowlist plus exactly these four variables. None is a credential.
+      // osv-scanner's offline DBs (npm+PyPI about 250 MB) the same way (spec 2026-12-09 §B3).
+      const osvCache = this.o.parentEnv.OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY || join(adminStateDir(stateDir), 'osv-cache');
+      mkdirSync(osvCache, { recursive: true, mode: DIR_MODE });
+      // G-11: the scanner allowlist plus exactly these five variables. None is a credential.
       const env = buildScannerEnv(this.o.parentEnv, scratch, {
         SECSCAN_STATE_DIR: stateDir,
         SECSCAN_OUT_DIR: outDir,
         NO_COLOR: '1',
         TRIVY_CACHE_DIR: trivyCache,
+        OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY: osvCache,
       });
       const args = [this.o.cliPath, 'run', '--config', projectFiles(stateDir, p.id).yaml, '--profile', profileName(p.id), '--exit-zero-on-findings'];
       this.writeRecord(p.id, (final = { ...rec, state: 'running' }));

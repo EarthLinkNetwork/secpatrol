@@ -17,6 +17,7 @@ import { createStore } from './core/store.js';
 import { AllowlistViolationError, assertAllowedTarget } from './core/allowlist.js';
 import { runScan, DAST_SCANNERS, type ScannerId, type RunScanResult } from './core/pipeline.js';
 import { realExecutor, resolveRepoTarget } from './core/exec.js';
+import { OSV_INSTALL_HINT } from './core/osv-run.js';
 import { resolveProvider } from './ai/providers.js';
 import { createChatClient } from './ai/client.js';
 import { reverifyFinding } from './ai/reverify.js';
@@ -35,7 +36,7 @@ import { renderDashboardHtml } from './dashboard/render.js';
 import { DEFAULT_LISTEN_PORT as DEFAULT_ADMIN_PORT, startAdmin } from './admin/server.js';
 import { PASSWORD_MIN, readSecretLines, resetPassword } from './admin/auth.js';
 import { storePull } from './cli/store-pull.js';
-import { ALL_SCANNERS, detectProject, recommendScanners, renderConfig, renderWorkflow, type InitAnswers, type ScannerChoice } from './init/wizard.js';
+import { ALL_SCANNERS, INIT_DEFAULTED, detectProject, recommendScanners, renderConfig, renderWorkflow, supplyChainAdvice, type InitAnswers, type ScannerChoice } from './init/wizard.js';
 
 const EXIT_OK = 0;
 const EXIT_NEW = 1;
@@ -418,8 +419,10 @@ program
     process.exit(c.new > 0 ? EXIT_NEW : EXIT_OK);
   });
 
-const SCANNER_BIN: Record<ScannerChoice, string> = {
+/** The binary each scanner needs on PATH; null = runs in-process (install_guard), never listed as missing. */
+const SCANNER_BIN: Record<ScannerChoice, string | null> = {
   npm_audit: 'npm', semgrep: 'semgrep', gitleaks: 'gitleaks', trivy_fs: 'trivy', zizmor: 'zizmor', checkov: 'checkov', trivy_config: 'trivy',
+  osv_scanner: 'osv-scanner', install_guard: null,
 };
 const onPath = (bin: string) => (process.env.PATH ?? '').split(delimiter).some((d) => d !== '' && existsSync(join(d, bin)));
 
@@ -456,6 +459,7 @@ program
     const rl = interactive ? createInterface({ input: process.stdin, output: process.stdout }) : null;
     const ask = async (q: string, def: string) => (rl ? (await rl.question(`${q} [${def}] `)).trim() || def : def);
     const yes = async (q: string, def: boolean) => /^y/i.test(await ask(`${q} (y/n)`, def ? 'y' : 'n'));
+    let advice: string[] = [];
     try {
       if (rl) process.stdout.write('secpatrol setup — press Enter to take the answer in [brackets].\n\n');
       answers.targetPath = await ask('Which repository should be scanned?', opts.target);
@@ -468,11 +472,17 @@ program
         if (answers.actions) answers.issues = await yes('Open a GitHub issue for each new finding? (visible to everyone who can read the repo)', opts.issues);
       }
       const facts = detectProject(targetDir);
+      advice = supplyChainAdvice(facts);
       // (the `actions` profile always adds zizmor: it scans this repository, which gets the workflow)
-      const recommended = recommendScanners(facts);
-      if (rl) process.stdout.write(`\nFor this repository the free scanners are: ${recommended.join(', ')}\n`);
+      // osv_scanner and install_guard are not asked: their keys are left out of the config, so they are on by
+      // default (spec 2026-12-09 §D1) — also after the repository gets its first workflow or lockfile.
+      const recommended = recommendScanners(facts).filter((id) => !INIT_DEFAULTED.includes(id));
+      if (rl) {
+        process.stdout.write(`\nFor this repository the free scanners are: ${recommended.join(', ')}\n`);
+        process.stdout.write(`(${INIT_DEFAULTED.join(' and ')} are always on by default; the config leaves their keys out)\n`);
+      }
       if (await yes('Use these scanners?', true)) answers.scanners = recommended;
-      else for (const id of ALL_SCANNERS) if (await yes(`  enable ${id}?`, recommended.includes(id))) answers.scanners.push(id);
+      else for (const id of ALL_SCANNERS.filter((x) => !INIT_DEFAULTED.includes(x))) if (await yes(`  enable ${id}?`, recommended.includes(id))) answers.scanners.push(id);
     } finally {
       rl?.close();
     }
@@ -515,12 +525,21 @@ program
           'private repository instead: see examples/github-actions in the secpatrol repository.\n',
       );
     }
-    const missing = [...new Set(answers.scanners.map((s) => SCANNER_BIN[s]))].filter((b) => !onPath(b));
+    const missing = [...new Set([...answers.scanners, ...INIT_DEFAULTED].map((s) => SCANNER_BIN[s]))].filter((b): b is string => b !== null && !onPath(b));
     process.stdout.write(`\nscanners: ${answers.scanners.join(', ') || '(none)'}\n`);
+    process.stdout.write(`on by default (keys left out of the config): ${INIT_DEFAULTED.join(', ')}\n`);
     if (answers.actions && !answers.scanners.includes('zizmor')) process.stdout.write('the `actions` profile also runs zizmor (it audits the workflow written here)\n');
     if (missing.length > 0) {
       process.stdout.write(`not installed here: ${missing.join(', ')} — install them, or use the Docker image that has them all (README "Quick start").\n`);
+      if (missing.includes('osv-scanner')) {
+        // spec 2026-12-09 §D2/§E2: the written config leaves osv_scanner out, so a scan without the binary skips it with a note.
+        process.stdout.write(
+          `  osv-scanner: until it is installed, osv_scanner is skipped with a note. Install the pinned release (${OSV_INSTALL_HINT}), or the scan action with install-scanners: 'true' installs it.\n`,
+        );
+      }
     }
+    // spec 2026-12-09 §E3: safe-chain in CI (when the repository has workflows) and on the developers' machines.
+    if (advice.length > 0) process.stdout.write(`\nsupply chain:\n${advice.map((l) => `  ${l}`).join('\n')}\n`);
     process.stdout.write(
       `\nNext:\n  secscan validate -c ${opts.config}\n  secscan run -c ${opts.config}          # reports in ./secscan-out\n` +
         `  secscan dashboard --store .secscan-state --out secscan-out/dashboard.html\n` +

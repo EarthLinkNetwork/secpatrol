@@ -26,7 +26,22 @@ const gitleaksScanner = z
   })
   .strict();
 
-const scannersSchema = z
+// The supply-chain checks added after the first 13 keys (docs/review/2026-12-09-supply-chain-guard-scope.md §D1).
+// `implicit: true` is set only by secpatrol, when the key is not written in the profile: the toggle then
+// follows the repo-reading scanners, and osv_scanner without its binary is skipped instead of failed (§D2).
+const defaultedToggle = z
+  .object({
+    enabled: z.boolean(),
+    implicit: z.literal(true).optional(),
+  })
+  .strict();
+
+/** The scanners that read the repository: when one of them is on, a key-less install_guard / osv_scanner is on (§D1). */
+export const REPO_READING_SCANNERS = ['semgrep', 'gitleaks', 'trivy_fs', 'npm_audit', 'zizmor', 'checkov', 'trivy_config'] as const;
+/** Keys that may be left out of a profile; their value then follows REPO_READING_SCANNERS (§D1). */
+export const DEFAULTED_SCANNERS = ['osv_scanner', 'install_guard'] as const;
+
+const scannersShape = z
   .object({
     semgrep: semgrepScanner,
     gitleaks: gitleaksScanner,
@@ -35,6 +50,8 @@ const scannersSchema = z
     zizmor: scannerToggle,
     checkov: scannerToggle,
     trivy_config: scannerToggle,
+    osv_scanner: defaultedToggle,
+    install_guard: defaultedToggle,
     terraformer: scannerToggle,
     prowler: scannerToggle,
     zap: scannerToggle,
@@ -44,8 +61,30 @@ const scannersSchema = z
   })
   .strict();
 
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+const scannersSchema = z.preprocess((val, ctx) => {
+  if (!isPlainObject(val)) return val;
+  const out: Record<string, unknown> = { ...val };
+  const repoOn = REPO_READING_SCANNERS.some((id) => {
+    const t = val[id];
+    return isPlainObject(t) && t.enabled === true;
+  });
+  for (const id of DEFAULTED_SCANNERS) {
+    const cur = val[id];
+    if (cur === undefined) {
+      out[id] = { enabled: repoOn, implicit: true };
+    } else if (isPlainObject(cur) && 'implicit' in cur) {
+      ctx.addIssue({ code: 'custom', message: '`implicit` is set by secpatrol when the key is left out; write only `enabled`', path: [id, 'implicit'] });
+    }
+  }
+  return out;
+}, scannersShape);
+
 /** Every scanner id the config schema knows, in schema order (dashboard rows, ADR-0008). */
-export const SCANNER_IDS: readonly string[] = Object.keys(scannersSchema.shape);
+export const SCANNER_IDS: readonly string[] = Object.keys(scannersShape.shape);
 
 const repoTarget = z
   .object({

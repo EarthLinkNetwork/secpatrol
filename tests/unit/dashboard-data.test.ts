@@ -129,8 +129,8 @@ describe('documented-check verdict (§8)', () => {
   const verdict = (profiles: LoadedProfile[], filter: string[] | null = null) =>
     Object.fromEntries(buildDashboardData(profiles, { now: NOW, profileFilter: filter }).verdicts.map((v) => [v.scanner, v]));
 
-  it('DOCUMENTED_SCANNERS are ten schema ids and the README lists exactly them (EN and JA)', () => {
-    expect(DOCUMENTED_SCANNERS).toHaveLength(10);
+  it('DOCUMENTED_SCANNERS are twelve schema ids and the README lists exactly them (EN and JA)', () => {
+    expect(DOCUMENTED_SCANNERS).toHaveLength(12);
     for (const id of DOCUMENTED_SCANNERS) expect(SCANNER_IDS).toContain(id);
     const readme = readFileSync(join(HERE, '../../README.md'), 'utf8');
     for (const marker of ['<!-- documented-checks:en -->', '<!-- documented-checks:ja -->']) {
@@ -188,7 +188,7 @@ describe('documented-check verdict (§8)', () => {
     const d = buildDashboardData([loaded('a', report())], { now: NOW, profileFilter: ['a'] });
     expect(d.verdicts.find((v) => v.scanner === 'zap')).toMatchObject({ status: 'not-ran', reasons: ['どの profile でも止めている'] });
     expect(d.profileFilter).toEqual(['a']);
-    expect(d.verdictSummary).toEqual({ ok: 7, total: 10 });
+    expect(d.verdictSummary).toEqual({ ok: 7, total: 12 });
   });
 });
 

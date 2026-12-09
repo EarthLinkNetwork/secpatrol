@@ -25,6 +25,8 @@ profiles:
       zizmor: { enabled: true }
       checkov: { enabled: false }
       trivy_config: { enabled: false }
+      osv_scanner: { enabled: true }
+      install_guard: { enabled: true }
       terraformer: { enabled: false }
       prowler: { enabled: false }
       zap: { enabled: false }

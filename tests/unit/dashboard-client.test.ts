@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { runInNewContext } from 'node:vm';
 import { CLIENT_JS } from '../../src/dashboard/client.js';
-import { buildDashboardData } from '../../src/dashboard/data.js';
+import { buildDashboardData, DOCUMENTED_SCANNERS } from '../../src/dashboard/data.js';
 import type { LoadedProfile } from '../../src/dashboard/load.js';
 import type { ReportInput } from '../../src/report/model.js';
 import { SCANNER_IDS } from '../../src/config/schema.js';
@@ -152,5 +152,21 @@ describe('page script: the findings list redraw', () => {
     expect(text).toContain('指摘の一覧は描けませんでした');
     expect(lastErrors).toContain('secscan dashboard: the findings list could not be drawn');
     expect(text).toContain('いつも出す注記');
+  });
+});
+
+describe('page script: the documented checks are counted, never a number written in the script', () => {
+  it('the heading, the summary and the "outside" mark all read the documented list length', () => {
+    const data = buildDashboardData([lp('good', baseReport())], { now: new Date('2026-11-11T09:00:00.000Z') });
+    const n = DOCUMENTED_SCANNERS.length;
+    expect(data.verdictSummary.total).toBe(n);
+    const text = draw(data);
+    expect(lastErrors).toEqual([]);
+    expect(text).toContain(`資料の ${n} 検査のうち ${data.verdictSummary.ok} 個が`);
+    // a scanner outside the documented list (DAST tools are not documented) carries the same count
+    expect(SCANNER_IDS.some((id) => !(DOCUMENTED_SCANNERS as readonly string[]).includes(id))).toBe(true);
+    expect(text).toContain(`資料の ${n} 検査の外`);
+    expect(text).not.toMatch(/資料の 10 検査/);
+    expect(CLIENT_JS).not.toMatch(/資料の \d+ 検査/);
   });
 });

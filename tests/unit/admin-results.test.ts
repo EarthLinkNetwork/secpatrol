@@ -9,6 +9,9 @@ import { join } from 'node:path';
 import { problemCode, projectResults, projectResultsFor, RESULTS_PROBLEMS, scannerIdOf, SEVERITIES } from '../../src/admin/results.js';
 import type { ReportInput } from '../../src/report/model.js';
 import { profileWith, repoExecutor, runInto, REPO_SCANNERS } from '../helpers/dashboard-store.js';
+import { parseConfig } from '../../src/config/schema.js';
+import type { ScanExecutor } from '../../src/core/pipeline.js';
+import { OSV_NOT_INSTALLED_NOTE } from '../../src/core/osv-run.js';
 
 const T1 = new Date('2026-11-10T09:00:00.000Z');
 const T2 = new Date('2026-11-11T08:00:00.000Z');
@@ -151,6 +154,26 @@ describe('coverage (§10.1)', () => {
     await run('allfail', REPO_SCANNERS, { fail: [...REPO_SCANNERS] });
     await run('skip', REPO_SCANNERS, { skip: ['zizmor'] });
     await run('parts', ['trivy_fs']);
+    // spec 2026-12-09 §D3: a project made before install_guard / osv_scanner. Its YAML has no such keys, so both run by
+    // the default (the repo scanners are on); install_guard ran (or failed), osv_scanner is not installed here, so it
+    // is skipped with the §D2 note (never failed: the project did not ask for it by name).
+    const legacy = (name: string, guard: 'ran' | 'failed') => {
+      const lines = REPO_SCANNERS.map((id) => `      ${id}: { enabled: true }`)
+        .concat(['terraformer', 'prowler', 'zap', 'nuclei', 'strix', 'hexstrike'].map((id) => `      ${id}: { enabled: false }`));
+      const parsed = parseConfig(`version: 1\nprofiles:\n  p:\n    scanners:\n${lines.join('\n')}\n`);
+      if (!parsed.ok) throw new Error(parsed.errors.join('; '));
+      const base = repoExecutor();
+      const executor: ScanExecutor = {
+        async run(scanner, profile) {
+          if (scanner === 'osv_scanner') return { scanner, ok: false, skippedReason: OSV_NOT_INSTALLED_NOTE };
+          if (scanner !== 'install_guard') return base.run(scanner, profile);
+          return guard === 'ran' ? { scanner, ok: true, raw: '{"findings":[]}' } : { scanner, ok: false, failedReason: 'install_guard: fictional failure' };
+        },
+      };
+      return runInto({ stateDir, outDir: join(root, 'out-' + name), name: 'p-' + name, profile: parsed.config!.profiles.p!, executor, now: T3 });
+    };
+    await legacy('legacy', 'ran');
+    await legacy('legacyfail', 'failed');
     // A readable report with no runs/index.json.
     await run('noindex', REPO_SCANNERS);
     rmSync(join(stateDir, 'p-noindex', 'runs', 'index.json'));
@@ -165,9 +188,11 @@ describe('coverage (§10.1)', () => {
       'leaks:gitleaks:ran:null',
       'parts:npm_audit:ran:null',
       'parts:trivy_fs:ran:null',
+      'parts:osv_scanner:disabled:not_checked',
       'infraCode:checkov:ran:null',
       'infraCode:trivy_config:ran:null',
       'infraCode:zizmor:ran:null',
+      'infraCode:install_guard:disabled:not_checked',
     ]);
   });
 
@@ -194,6 +219,7 @@ describe('coverage (§10.1)', () => {
     expect(withFacts.scanners).toEqual([
       { id: 'npm_audit', scope: 'parts', state: 'disabled', reason: 'no_lockfile' },
       { id: 'trivy_fs', scope: 'parts', state: 'ran', reason: null },
+      { id: 'osv_scanner', scope: 'parts', state: 'disabled', reason: 'not_checked' },
     ]);
     expect(withFacts.outcome).toBe('complete');
     const noFacts = projectResultsFor(stateDir, { id: 'parts', scope: ['parts'], scanners: ['trivy_fs'] }, doneAt(before(T3)), NOW).summary.coverage;
@@ -202,6 +228,32 @@ describe('coverage (§10.1)', () => {
     expect(noGit.scanners).toEqual([{ id: 'gitleaks', scope: 'leaks', state: 'disabled', reason: 'no_git' }]);
     const noGitNoFacts = projectResultsFor(stateDir, { id: 'blog', scope: ['leaks'], scanners: [] }, doneAt(before(T1)), NOW).summary.coverage;
     expect(noGitNoFacts.scanners).toEqual([{ id: 'gitleaks', scope: 'leaks', state: 'disabled', reason: 'not_checked' }]);
+  });
+
+  it('§D3: a project made before the two keys shows what the report says (never "disabled" for a check that runs)', () => {
+    const c = projectResultsFor(stateDir, { ...allProject, id: 'legacy' }, doneAt(before(T3)), NOW).summary.coverage;
+    expect(c.scanners.find((x) => x.id === 'install_guard')).toEqual({ id: 'install_guard', scope: 'infraCode', state: 'ran', reason: null });
+    expect(c.scanners.find((x) => x.id === 'osv_scanner')).toEqual({ id: 'osv_scanner', scope: 'parts', state: 'skipped', reason: 'unavailable' });
+    // the project never asked for osv_scanner: its missing binary does not lower the outcome
+    expect(c.outcome).toBe('complete');
+    const f = projectResultsFor(stateDir, { ...allProject, id: 'legacyfail' }, doneAt(before(T3)), NOW).summary.coverage;
+    expect(f.scanners.find((x) => x.id === 'install_guard')).toMatchObject({ state: 'failed' });
+    // a failure of a check that runs by the default is not hidden behind "complete"
+    expect(f.outcome).toBe('partial');
+    // the same report read for a project whose scope does not show install_guard: it still ran by the default (§D1),
+    // so its failure is counted and gets a row of its own scope — never "complete"
+    const codeOnly = projectResultsFor(stateDir, { id: 'legacyfail', scope: ['codeBugs'], scanners: ['semgrep'] }, doneAt(before(T3)), NOW).summary.coverage;
+    expect(codeOnly.outcome).not.toBe('complete');
+    expect(codeOnly.outcome).toBe('partial');
+    expect(codeOnly.scanners).toEqual([
+      { id: 'semgrep', scope: 'codeBugs', state: 'ran', reason: null },
+      { id: 'install_guard', scope: 'infraCode', state: 'failed', reason: 'other' },
+    ]);
+    // one that ran by the default outside the chosen rows is shown and keeps "complete"; a skipped one
+    // (osv_scanner without its binary) is neither shown nor counted
+    const codeOnlyRan = projectResultsFor(stateDir, { id: 'legacy', scope: ['codeBugs'], scanners: ['semgrep'] }, doneAt(before(T3)), NOW).summary.coverage;
+    expect(codeOnlyRan.outcome).toBe('complete');
+    expect(codeOnlyRan.scanners.map((r) => `${r.scope}:${r.id}:${r.state}`)).toEqual(['codeBugs:semgrep:ran', 'infraCode:install_guard:ran']);
   });
 
   it('a report older than the latest run, or a run still going, has ofRun null', () => {

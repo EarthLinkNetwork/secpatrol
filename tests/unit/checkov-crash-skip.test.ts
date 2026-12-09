@@ -23,7 +23,7 @@ import {
   pythonRegexEscape,
 } from '../../src/core/checkov-run.js';
 
-const OFF = ['semgrep', 'gitleaks', 'trivy_fs', 'npm_audit', 'zizmor', 'trivy_config', 'terraformer', 'prowler', 'zap', 'nuclei', 'strix', 'hexstrike'];
+const OFF = ['semgrep', 'gitleaks', 'trivy_fs', 'npm_audit', 'zizmor', 'trivy_config', 'osv_scanner', 'install_guard', 'terraformer', 'prowler', 'zap', 'nuclei', 'strix', 'hexstrike'];
 
 function checkovProfile(): Profile {
   const yaml =

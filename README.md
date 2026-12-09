@@ -71,8 +71,10 @@ Actions, notifications and the settings. See [Other ways to use it](#other-ways-
   detection (gitleaks), dependency advisories (npm / pnpm / yarn audit — picked by
   lockfile — cross-checked against Trivy's lockfile findings, with a false-negative
   warning when audit reports 0 but Trivy does not), IaC misconfig
-  (Checkov, Trivy config), GitHub Actions audit (zizmor), and optional DAST (ZAP,
-  nuclei). Every tool's output is normalized into one finding model and
+  (Checkov, Trivy config), GitHub Actions audit (zizmor), known malicious packages
+  in lockfiles (osv-scanner), CI installs without the safe-chain guard
+  (install_guard, see [Supply-chain attacks at install time](#supply-chain-attacks-at-install-time)),
+  and optional DAST (ZAP, nuclei). Every tool's output is normalized into one finding model and
   deduplicated.
 - **Diff, not noise.** Each run is compared against the previous baseline, so you
   see `new` / `continuing` / `resolved` instead of the same thousand findings
@@ -92,7 +94,7 @@ Actions, notifications and the settings. See [Other ways to use it](#other-ways-
 
 secpatrol is open source. If you want something added, find a bug, or something is hard to understand,
 please open an [issue](https://github.com/EarthLinkNetwork/secpatrol/issues). Pull requests that fix things are very welcome too, small ones included.
-Before you send one, run `npm ci && npm run typecheck && npx vitest run` (see
+Before you send one, run `npm ci && npm run typecheck && npx --no-install vitest run` (see
 [Development & verification](#development--verification)). Report a security hole in secpatrol itself
 privately, as written in [SECURITY.md](SECURITY.md), not in a public issue.
 
@@ -128,6 +130,11 @@ cd /path/to/your/repo
 secscan init          # a few questions; press Enter for the recommended answers
 ```
 
+It does not ask about osv_scanner and install_guard: it leaves their keys out of `secscan.yaml`, so
+both are on by default (also after the repository gets its first workflow or lockfile). Without the
+`osv-scanner` program, osv_scanner is skipped with a note. To turn one off, add
+`osv_scanner: { enabled: false }` or `install_guard: { enabled: false }` under `scanners:`.
+
 **3. Scan, then look at the result:**
 
 ```bash
@@ -137,8 +144,9 @@ secscan dashboard --store .secscan-state --out secscan-out/dashboard.html  # ope
 
 Run `secscan run` again later: it reports only what is **new** since the last run.
 
-The scanners themselves (Semgrep, gitleaks, Trivy, zizmor, Checkov) are separate programs.
-`secscan init` tells you which ones are not installed. To skip installing them, use the Docker
+The scanners themselves (Semgrep, gitleaks, Trivy, zizmor, Checkov, osv-scanner) are separate programs
+(install_guard runs inside secpatrol). `secscan init` tells you which ones are not installed, and how to
+put safe-chain in your CI and on your own machine ([Supply-chain attacks at install time](#supply-chain-attacks-at-install-time)). To skip installing them, use the Docker
 image, which has them all pinned and checksum-verified. Run these **from the secpatrol clone**
 (not from your repository). The image uses its own config, `docker/secscan.yaml` (it scans the
 mounted `/scan/target`), not the `secscan.yaml` the wizard wrote:
@@ -187,11 +195,14 @@ including when any enabled scanner failed to run (reports and state are still
 written; the previous findings of a failed scanner are carried forward instead
 of being marked resolved, ADR-0004). zizmor on a repo with no workflow,
 action or dependabot file is not a failure: it counts as ran with 0 findings and
-the note "no GitHub Actions workflows to audit" (report and dashboard).
+the note "no GitHub Actions workflows to audit" (report and dashboard). The same goes for
+install_guard with no workflow or composite action ("no GitHub Actions workflows or composite actions
+to check") and osv_scanner with no lockfile it reads ("no lockfile osv-scanner reads").
 A store or target `git clone` that fails on the network is retried twice (15s, 45s).
-Each path scanner (semgrep, gitleaks, trivy, checkov, zizmor, npm audit) is capped at its
-own limit or else 15 minutes (killed and reported failed with the reason; the other scanners'
-results are kept; url scanners, ZAP and Prowler are unchanged), and `secscan run` logs each scanner's start and
+Each path scanner (semgrep, gitleaks, trivy, checkov, zizmor, npm audit, osv-scanner — its database
+download included) is capped at its own limit or else 15 minutes (killed and reported failed with the reason; the other scanners'
+results are kept; url scanners, ZAP and Prowler are unchanged; install_guard runs inside secpatrol and is
+capped at 200 files of 1 MB), and `secscan run` logs each scanner's start and
 end on stderr.
 checkov runs its frameworks in threads (in its default Linux fork mode a crash hung the run
 until the cap). Before it runs, secpatrol tells it to skip dangling symlinks, symlinks that
@@ -216,7 +227,8 @@ See [`secscan.yaml`](secscan.yaml) for a fully-commented example. Key points:
   Every scanner process starts from an allow-listed environment (PATH, locale,
   proxy, a throw-away HOME/TMPDIR) — the clone/issue/reports tokens never reach
   it — and never reads tool config from the scanned tree (`.checkov.yaml`,
-  `trivy.yaml`, `.trivyignore`, `.gitleaks.toml`, `zizmor.yml`, `.npmrc`/`.yarnrc`).
+  `trivy.yaml`, `.trivyignore`, `.gitleaks.toml`, `zizmor.yml`, `.npmrc`/`.yarnrc`,
+  and for osv-scanner `osv-scanner.toml` and `.gitignore`).
   `scanners.gitleaks.use_repo_config: true` (default `false`) is the one opt-in.
   This is not a sandbox: scanners still parse untrusted content.
   The `git clone` of `target.repo.url` (https only) runs the same way: no
@@ -266,6 +278,7 @@ free public advisory data. Paid pieces are opt-in.
 | Component | Default | Cost | Notes |
 | --- | --- | --- | --- |
 | Static / dependency scanners (Semgrep, gitleaks, Trivy, npm audit, zizmor) | **on** | **$0** | Open-source, run in-container |
+| Install-time supply chain (osv-scanner, install_guard; safe-chain in your CI) | **on** | **$0** | Open-source; the OSV database (per ecosystem, about 250 MB for npm + PyPI) is downloaded from public storage: only network traffic |
 | IaC scanners (Checkov, Trivy config) | off | $0 | Open-source |
 | DAST (ZAP, nuclei) | off | $0 | Open-source; needs a running target + allowlist |
 | Cloud posture (Prowler, terraformer) | off | $0 tooling | Needs cloud credentials you provide |
@@ -291,7 +304,7 @@ gh variable delete SECPATROL_RUNS_ON                                          # 
 A self-hosted runner for these workflows should be:
 
 - **Ephemeral** (`--ephemeral` or just-in-time runners: a fresh runner for every job). The
-  examples keep `build` (no secrets, runs `npm ci` with install scripts) and `scan` (holds the
+  examples keep `build` (no secrets, runs `npm ci --ignore-scripts` through safe-chain, then `npm run build`) and `scan` (holds the
   secrets manager's token, if you use one, and cloud credentials) in separate jobs, and that split only protects the secrets
   when the two jobs never share a runner. On a reused runner, `build` could leave a modified
   toolchain (`_work/_tool`, `~`) that `scan` then runs with the secrets, so a reused runner gives
@@ -300,7 +313,9 @@ A self-hosted runner for these workflows should be:
   writable tool cache: `setup-node` installs Node 22, `setup-python` installs a Python 3.12 build
   made for Ubuntu, and the scanners install into `$RUNNER_TEMP` (no sudo).
 - **Allowed to reach** github.com (and its release and artifact downloads), the npm registry,
-  PyPI, semgrep.dev (rules), the Trivy database (ghcr.io or mirror.gcr.io), the CISA KEV and EPSS
+  PyPI, semgrep.dev (rules), the Trivy database (ghcr.io or mirror.gcr.io), the OSV database
+  (osv-vulnerabilities.storage.googleapis.com), safe-chain's malware feed (malware-list.aikido.dev; the
+  safe-chain and osv-scanner binaries come from github.com releases), the CISA KEV and EPSS
   feeds, and, when you use them, your secrets manager and cloud APIs. Your own runner keeps the
   job on your machine; it does not make the scan offline.
 
@@ -387,8 +402,8 @@ profiles:
 - Write the first directory out, then `*` (any characters, `/` included; case-sensitive). `e2e-targets/*`
   is fine; `*.ts`, `src*`, `*test*`, `*/x`, a leading `/` or `./`, `..`, `\` and a glob without `/` are
   refused by `secscan validate`. Up to 50 rows; `reason` is required (one line, 200 characters).
-- Only scanners that read the repository (semgrep, gitleaks, trivy, checkov, zizmor, npm audit) are
-  affected. prowler, ZAP and nuclei findings are never excluded.
+- Only scanners that read the repository (semgrep, gitleaks, trivy, checkov, zizmor, npm audit,
+  osv-scanner, install_guard) are affected. prowler, ZAP and nuclei findings are never excluded.
 - The list is read only from your own `secscan.yaml` (or the admin UI project), never from a file in
   the scanned repository: whoever can push there must not be able to hide a finding.
 - Excluded findings stay in the baseline and in the report (`Excluded paths`: count, new count and
@@ -397,6 +412,172 @@ profiles:
   Look at the `New` column: a new finding in an excluded place is not announced anywhere else.
 
 If more than half of the repository scanners' findings are excluded, the report says so.
+
+## Supply-chain attacks at install time
+
+A malicious package does its damage when it is installed: an install script runs on the machine
+that installs it, CI runners included. Two checks look at this, and [safe-chain](https://github.com/AikidoSec/safe-chain)
+(open source, $0) is what stops it. Both checks are on by default (see [Moving to this version](#moving-to-this-version)).
+
+### `install_guard`: CI installs without safe-chain
+
+It reads `.github/workflows/*.yml|yaml`, the composite actions they call with `uses: ./<dir>`, every
+`.github/actions/**/action.yml|yaml` and the root `action.yml|yaml` (GitHub Actions only), and reports
+each job (or composite action) that installs dependencies without the safe-chain guard: one finding
+per job, `install-without-safe-chain`, severity medium, at the first unguarded install line, with the
+fix in the message. It runs inside secpatrol (no program to install).
+
+- **Counted as an install:** `npm ci|install|i|add` and npm's other names for them (`install-test`, `it`,
+  `install-ci-test`, `cit`, `clean-install`, and the short and misspelled forms npm accepts such as `in`,
+  `inst`, `isntall`), `pnpm install|i|add`, `yarn` (no subcommand, `install`, `add`), `bun install|i|add`,
+  `pip`/`pip3`/`python -m pip` `install|wheel|download`, `uv pip install|sync`, `uv sync|add`,
+  `poetry install|add`, `pipx install`, `pdm install|add`.
+- **Counted as guarded (recommended):** the install line itself starts with `safe-chain` (or
+  `aikido-<pm>`), e.g. `"$RUNNER_TEMP/safe-chain/safe-chain" npm ci`. Nothing is left on `PATH`.
+- **Also counted, with care:** `safe-chain setup-ci` (or the official `install-safe-chain.sh --ci`, or a
+  `uses: aikidosec/safe-chain` step) earlier in the same job, in its own step with no `if:` and no
+  `continue-on-error: true`, and no step between it and the install that can change `PATH` — any
+  `uses:` other than actions/checkout, upload-artifact, download-artifact and github-script (a
+  `uses: ./<dir>` composite action is judged by the steps inside it), or a `run:` whose text contains
+  `GITHUB_PATH` or `GITHUB_ENV` (even one that only reads it). So put it after every `setup-*` step,
+  right before the install. A tool called by path (`/opt/venv/bin/pip`, `./node_modules/.bin/…`) is
+  guarded only in the explicit form. This form is only a rough sign: there are endless ways to get
+  around the setup-ci shim (`sudo`, `poetry run` / `uv run` / `conda run`, aliases, shell functions,
+  `hash -p`, …) and install_guard does not find them. Only the explicit form above is reliable, so
+  prefer it.
+- **Where the finding points:** an install inside a composite action called with `uses: ./<dir>` is
+  reported at the caller's `uses:` line, and the message adds where it is inside
+  (`(inside <file>:<line>)`).
+- **When the check is `partial` or `failed`:** a workflow or action file that is not valid YAML is not
+  checked; it is named in the note and the check is `partial`. A file larger than 1 MB, or more than 200
+  workflow and action files, makes the check `failed` (it does not report a scan it could not finish as
+  clean). A symbolic link is not read; it is named in the note. Under `.github/workflows`, and under
+  `.github/actions` for a link named `action.yml|yaml` or one that points to a directory, the check is
+  also `partial`; other links under `.github/actions` (such as a JS action's `node_modules/.bin`) are
+  only named.
+
+The fix, as secpatrol does it for its own installs: fetch the safe-chain binary pinned by version and
+sha256, check it works, then wrap the install.
+
+```yaml
+      - name: fetch safe-chain (pinned, sha256-checked)
+        shell: bash
+        env:
+          SAFE_CHAIN_VERSION: '1.5.30'
+          SAFE_CHAIN_SHA256: ad551abb1d6450150a2687f3e8f72c1d584a7d6f436c911956cba9a2005fdc42
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/safe-chain" && cd "$RUNNER_TEMP/safe-chain"
+          curl -fsSL -o safe-chain \
+            "https://github.com/AikidoSec/safe-chain/releases/download/${SAFE_CHAIN_VERSION}/safe-chain-linuxstatic-x64"
+          echo "${SAFE_CHAIN_SHA256}  safe-chain" | sha256sum -c -
+          chmod 0755 safe-chain
+      - name: install dependencies through safe-chain
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/safe-chain/safe-chain" npm safe-chain-verify   # stop here if safe-chain does not work
+          "$RUNNER_TEMP/safe-chain/safe-chain" npm ci --ignore-scripts
+          # pip in a venv: put the venv first on PATH for this command only
+          PATH="$PWD/.venv/bin:$PATH" "$RUNNER_TEMP/safe-chain/safe-chain" pip install -r requirements.txt
+```
+
+The example is for an x64 Linux runner (`safe-chain-linuxstatic-x64` and `sha256sum`). On other runners,
+take the release's file for that platform (for example `safe-chain-linuxstatic-arm64` or
+`safe-chain-macos-arm64`) and its sha256, written as `SHA256_*` in the same release's
+`install-safe-chain.sh`. `npm ci --ignore-scripts` also stops the packages' install scripts; if a
+package needs its `postinstall` (esbuild, sharp and the like), drop `--ignore-scripts`.
+
+Keep the binary's file name `safe-chain` and write the path literally on the install line (the check
+matches the command name). safe-chain refuses versions published less than 48 hours ago, so a CI run
+right after a lockfile bump can fail until 48 hours have passed; a patch release for an urgent CVE is
+exempt from this wait once Aikido has confirmed it is free of malware (see the safe-chain README). When
+it cannot reach its malware feed it fails closed (nothing is installed).
+
+### `osv_scanner`: known malicious packages in the lockfiles
+
+[osv-scanner](https://github.com/google/osv-scanner) v2.7.1 reads the lockfiles of the repository
+(`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `poetry.lock`, `requirements.txt`, `go.mod`,
+`Cargo.lock`, …) and reports only the packages listed as **known malicious** (`MAL-` ids, severity
+critical). Known vulnerabilities (GHSA, CVE) are left to trivy_fs and npm audit; the same malicious npm
+package can also show up there as a GHSA.
+
+- **Offline.** It runs with `--offline --no-resolve`: the list of your dependencies never leaves the
+  machine. It downloads the OSV database of each ecosystem your lockfiles use (npm + PyPI is about
+  250 MB) from `osv-vulnerabilities.storage.googleapis.com`, and checks for a newer one on every run,
+  so where that host cannot be reached the check is **failed** (never 0 findings).
+- **The database cache** is `OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY` if you set it, else
+  `$XDG_CACHE_HOME/osv-scanner`, else `~/.cache/osv-scanner`. The Docker image keeps it in `/osv-cache`
+  (a volume in `docker/compose.yaml`).
+- **It cannot be told what to skip by the repository:** the repository's `.gitignore` and
+  `osv-scanner.toml` are not read (ADR-0010).
+- **A lockfile it cannot read fails the check**, because that part would silently be missing. If the
+  file is broken on purpose (test data), leave its place out with [`exclude_paths`](#leaving-out-whole-places-exclude_paths);
+  the file is then named in the note instead. In a repository with no lockfile it can read, the check is
+  `ran`, with a note (a symlinked lockfile is not read).
+- **Install it:** it is in the Docker image, and the scan action installs it with `install-scanners: 'true'`.
+  Elsewhere, download `osv-scanner_linux_amd64` (or the file for your platform) from the
+  [v2.7.1 release](https://github.com/google/osv-scanner/releases/tag/v2.7.1), check it against the
+  release's checksums, and put it on `PATH` as `osv-scanner`. When the key is not written in your
+  config and osv-scanner is not installed, the check is skipped with a note; with
+  `osv_scanner: { enabled: true }` a missing osv-scanner is a failure.
+
+### On your own machine
+
+The checks above only see the repository. Developers install packages on their own machines too, and
+no scan can tell whether safe-chain is there, so install it yourself (macOS or Linux; for Windows see
+the safe-chain README). Use the install script of a fixed version: it first removes a safe-chain you
+installed earlier with npm, Volta or nvm, checks the binary's sha256 and runs `safe-chain setup`, which
+makes the package managers in your shell (npm, yarn, pnpm, pip, …) go through safe-chain.
+
+```bash
+curl -fsSL -o install-safe-chain.sh \
+  https://github.com/AikidoSec/safe-chain/releases/download/1.5.30/install-safe-chain.sh
+less install-safe-chain.sh        # read it first
+sh install-safe-chain.sh          # installs to ~/.safe-chain/bin and runs `safe-chain setup`
+# open a new terminal, then:
+npm safe-chain-verify             # says safe-chain is active
+npm install safe-chain-test       # a harmless test package: safe-chain must block it
+```
+
+If `npm install safe-chain-test` is not blocked, the shell is not using safe-chain yet (open a new
+terminal, or run `safe-chain setup` again).
+
+### Moving to this version
+
+`osv_scanner` and `install_guard` are on by default. When a profile does not mention them, they are on
+only if a check that reads the repository (semgrep, gitleaks, trivy_fs, npm_audit, zizmor, checkov,
+trivy_config) is on, so AWS-only or DAST-only profiles do not start reading a repository.
+
+- The **first run after the update** reports what they find as `new`, and exits `1`. secpatrol does not
+  put them into the baseline quietly.
+- To not run them, write `osv_scanner: { enabled: false }` / `install_guard: { enabled: false }` in the
+  profile's `scanners`. To keep them but accept a finding, use the
+  [ignore file](#accepting-findings-ignore-file) or [`exclude_paths`](#leaving-out-whole-places-exclude_paths).
+- Where osv-scanner is not installed and you did not write the key, `osv_scanner` is `skipped` with a
+  note, not failed.
+
+### What these checks do not promise
+
+- `install_guard` reads GitHub Actions only: not GitLab CI or other CI, Dockerfiles, Makefiles or shell
+  scripts. It matches the `run:` text, so an install inside a script (`run: ./install.sh`) or built from
+  variables is not seen, and an install word that is not run (inside `echo`) can be reported (accept it).
+- It does not look inside `uses:` actions that install on their own (for example cypress-io/github-action,
+  pnpm/action-setup's `run_install`), inside other repositories' actions or reusable workflows, or at
+  one-off runs (`npx`, `pnpm dlx`, `yarn dlx`, `bunx`, `uvx`, `pipx run`).
+- The `safe-chain setup-ci` form is counted as guarded only as a rough sign. Commands that get around
+  its shim are not found, for example after setup-ci: `sudo pip install x`, `sudo -E npm ci`,
+  `su runner -c "npm ci"`, `poetry run pip install x`, `uv run pip install x`,
+  `conda run -n e pip install x`, `pipenv run …`, `hatch run …`, `alias npm=…`, a shell function named
+  `npm`, `hash -p /usr/bin/npm npm`, writing a venv's `bin` to `$GITHUB_PATH` in the same step as
+  setup-ci, or `PATH=/opt/x:$PATH bash -c "npm ci"`. Only wrapping the install itself
+  (`safe-chain npm ci`) is reliable.
+- Packages restored from a cache (`setup-*`'s `cache:`, `actions/cache`) do not pass through
+  safe-chain, even in a guarded job.
+- `osv_scanner` sees only the dependencies in lockfiles, and only malicious packages already in the
+  OSV database; a brand-new one is what safe-chain is for. safe-chain itself relies on Aikido's feed
+  and does not stop what the feed does not list.
+- Whether safe-chain is installed on a developer's machine cannot be checked from the repository.
 
 ## Dashboard
 
@@ -408,9 +589,9 @@ scanner and rule, with filters and paging), and the acceptance rules sorted by e
 no database, no network: the page loads nothing from outside (a CSP blocks it in the browser too),
 so you can open the file directly or put it in any private static location. Cost: **$0**.
 
-At the top it judges the ten documented checks:
+At the top it judges the twelve documented checks:
 <!-- documented-checks:en -->
-`gitleaks`, `semgrep`, `trivy_fs`, `npm_audit`, `zizmor`, `checkov`, `trivy_config`, `prowler`, `zap`, `nuclei`.
+`gitleaks`, `semgrep`, `trivy_fs`, `npm_audit`, `zizmor`, `checkov`, `trivy_config`, `prowler`, `zap`, `nuclei`, `osv_scanner`, `install_guard`.
 A check counts as "ran without a reported gap" only when every profile that enables it ran it in
 the last 2 days with no failure, no skip, no uninspected scope and a non-zero check count.
 Anything else is shown as "not run" or "unknown" with the reason. It does not claim full coverage:
@@ -537,6 +718,13 @@ docker compose -f docker/compose.yaml -f docker/compose.proxy.yaml up -d admin p
   [`docker/requirements.lock.txt`](docker/requirements.lock.txt), generated with
   `pip-compile --generate-hashes` and installed with `pip install
   --require-hashes`, so a tampered wheel fails the build.
+- osv-scanner (v2.7.1) and safe-chain (1.5.30) are pinned by version and sha256 in the image, the scan
+  action and the workflows.
+- secpatrol's own dependency installs (`npm ci`, `pip install`, `pip wheel`) in the Dockerfile, the
+  composite actions and the workflows run through that safe-chain binary, written out on each install
+  line (`safe-chain npm ci --ignore-scripts`) after a `safe-chain-verify` check; nothing is left on
+  `PATH` or in the runtime image. `install_guard` checks secpatrol's own workflows the same way, with 0
+  findings.
 - The base image is pinned by `@sha256` digest; the ZAP image is digest-pinned
   with add-on auto-update disabled.
 - GitHub Actions in [`.github/workflows/`](.github/workflows/) are pinned by
@@ -553,8 +741,10 @@ Requires Node.js 22. To reproduce the test evidence from a fresh checkout:
 ```bash
 npm ci                 # install pinned devDependencies (includes vitest)
 npm run typecheck      # tsc --noEmit
-npx vitest run         # unit + e2e suites
+npx --no-install vitest run   # unit + e2e suites (--no-install: never fetch a package from the registry)
 ```
+
+If you set up safe-chain as in [On your own machine](#on-your-own-machine), this `npm ci` goes through safe-chain.
 
 All tests run against built/compiled sources; the e2e suite executes
 `dist/cli.js` (via `npm run build`) against the fixture repo in
@@ -642,7 +832,9 @@ crontab の `scheduler`（`/app/secscan.yaml` を回します。管理画面で�
   （gitleaks）、依存関係の脆弱性（lockfile に応じて npm / pnpm / yarn audit を自動選択し、
   Trivy の lockfile 検出件数と突き合わせ。audit が 0 件で Trivy が検出した場合は偽陰性の
   警告をレポートに出力）、IaC の設定ミス（Checkov /
-  Trivy config）、GitHub Actions 監査（zizmor）、任意で DAST（ZAP / nuclei）。全ツール
+  Trivy config）、GitHub Actions 監査（zizmor）、lockfile の中の悪いと知られている部品（osv-scanner）、
+  safe-chain の守りが無い CI の install（install_guard。[install のときの供給網の攻撃](#install-のときの供給網の攻撃) を参照）、
+  任意で DAST（ZAP / nuclei）。全ツール
   の出力を一つの finding モデルに正規化し、重複排除します。
 - **ノイズではなく差分。** 毎回前回のベースラインと比較し、`new` / `continuing` /
   `resolved` を提示します。
@@ -659,7 +851,7 @@ crontab の `scheduler`（`/app/secscan.yaml` を回します。管理画面で�
 
 secpatrol はオープンソースです。ほしい機能、見つけた不具合、分かりにくい所があれば、遠慮なく [issue](https://github.com/EarthLinkNetwork/secpatrol/issues) で
 知らせてください。直す pull request も大歓迎です（小さな直しでも構いません）。送る前に
-`npm ci && npm run typecheck && npx vitest run` を流してください。secpatrol そのもののセキュリティの穴は、公開の issue
+`npm ci && npm run typecheck && npx --no-install vitest run` を流してください（[自分の機械でも](#自分の機械でも)の手順で safe-chain を入れていれば、`npm ci` は safe-chain を通ります）。secpatrol そのもののセキュリティの穴は、公開の issue
 ではなく [SECURITY.md](SECURITY.md) の方法で知らせてください。
 
 ### サポートと免責
@@ -692,6 +884,8 @@ cd /path/to/your/repo
 secscan init          # いくつかの質問に答える（Enter で推奨の答え）
 ```
 
+osv_scanner と install_guard は聞きません。`secscan.yaml` にその key を書かないので、どちらも既定で動きます（init の後で repo に初めて workflow や lockfile ができた時も動きます）。`osv-scanner` のプログラムが無ければ、osv_scanner は注記を付けて飛ばします。止める時は `scanners:` の下に `osv_scanner: { enabled: false }` か `install_guard: { enabled: false }` を書きます。
+
 **3. 検査して、結果を見る:**
 
 ```bash
@@ -701,7 +895,7 @@ secscan dashboard --store .secscan-state --out secscan-out/dashboard.html  # ブ
 
 次に `secscan run` を流すと、前回から**新しく出たもの**だけを知らせます。
 
-検査の道具（Semgrep・gitleaks・Trivy・zizmor・Checkov）は別のプログラムです。入っていない物は `secscan init` が教えます。入れずに使うなら、全部を版と checksum で固定して入れた Docker の image を使います。次の命令は、自分の repo ではなく **secpatrol を clone した dir で**打ちます。image は wizard が書いた `secscan.yaml` ではなく、自分の設定 `docker/secscan.yaml`（mount した `/scan/target` を検査する）を使います:
+検査の道具（Semgrep・gitleaks・Trivy・zizmor・Checkov・osv-scanner）は別のプログラムです（install_guard は secpatrol の中で動きます）。入っていない物と、CI と自分の機械に safe-chain を入れる案内は `secscan init` が出します（[install のときの供給網の攻撃](#install-のときの供給網の攻撃)）。入れずに使うなら、全部を版と checksum で固定して入れた Docker の image を使います。次の命令は、自分の repo ではなく **secpatrol を clone した dir で**打ちます。image は wizard が書いた `secscan.yaml` ではなく、自分の設定 `docker/secscan.yaml`（mount した `/scan/target` を検査する）を使います:
 
 ```bash
 cd /path/to/secpatrol
@@ -784,7 +978,7 @@ profiles:
 - 最初のディレクトリは書き切り、あとは `*`（`/` を含む任意の文字・大文字小文字は区別）で書きます。`e2e-targets/*` は可。
   `*.ts`・`src*`・`*test*`・`*/x`・頭の `/` や `./`・`..`・`\`・`/` の無い glob は `secscan validate` が断ります。50 行まで。
   `reason` は必須（1 行・200 字まで）。
-- 当たるのは repo を読む検査器（semgrep・gitleaks・trivy・checkov・zizmor・npm audit）だけです。prowler・ZAP・nuclei の指摘は外しません。
+- 当たるのは repo を読む検査器（semgrep・gitleaks・trivy・checkov・zizmor・npm audit・osv-scanner・install_guard）だけです。prowler・ZAP・nuclei の指摘は外しません。
 - 一覧は自分の `secscan.yaml`（か管理画面の project）からだけ読みます。検査される repo の中の file は読みません
   （そこに push できる人が指摘を隠せてはいけないため）。
 - 外した指摘も baseline と報告に残ります（報告の `Excluded paths`: glob ごとの件数・新しい件数・重さ別の数。0 件の glob も出ます）。
@@ -792,6 +986,152 @@ profiles:
   外した置き場の中の新しい指摘は、ほかでは知らされません。報告の `New` の列を見てください。
 
 外した件数が、repo を読む検査器の指摘の半分を超えると、報告がそう知らせます。
+
+### install のときの供給網の攻撃
+
+悪い部品（パッケージ）は、入れた時に害をなします。入れる時に install script がその機械の上で動くからで、CI の runner も同じです。
+これを見る検査が 2 つあり、実際に止めるのは [safe-chain](https://github.com/AikidoSec/safe-chain)（オープンソース・$0）です。
+2 つの検査は既定で ON です（[この版に上げる時](#この版に上げる時) を見てください）。
+
+#### `install_guard`: safe-chain を通さない CI の install
+
+`.github/workflows/*.yml|yaml`、そこから `uses: ./<dir>` で呼ぶ composite action、`.github/actions/**/action.yml|yaml`
+と root の `action.yml|yaml` を読みます（GitHub Actions だけ）。safe-chain の守りが無いまま部品を入れている job
+（か composite action）があれば、1 job に 1 件、`install-without-safe-chain`・重さ medium で指摘します。指摘は最初の
+守られていない install の行を指し、直し方を文に入れます。secpatrol の中で動くので、別に入れるプログラムはありません。
+
+- **install と数える命令:** `npm ci|install|i|add` と、npm での同じ命令の別名（`install-test`・`it`・`install-ci-test`・
+  `cit`・`clean-install`、npm が受け付ける略し方や綴り違いの `in`・`inst`・`isntall` など）・`pnpm install|i|add`・
+  `yarn`（subcommand 無し・`install`・`add`）・`bun install|i|add`・`pip`/`pip3`/`python -m pip` の
+  `install|wheel|download`・`uv pip install|sync`・`uv sync|add`・`poetry install|add`・`pipx install`・`pdm install|add`。
+- **守りと数える形（推奨）:** install の行そのものが `safe-chain`（か `aikido-<pm>`）で始まる形。例:
+  `"$RUNNER_TEMP/safe-chain/safe-chain" npm ci`。`PATH` には何も残しません。
+- **注意して使う形:** 同じ job の前の step で `safe-chain setup-ci`（か公式の `install-safe-chain.sh --ci`・
+  `uses: aikidosec/safe-chain`）を走らせる形。その step が別の step に分けてあり、`if:` も `continue-on-error: true` も無く、
+  install との間に `PATH` を変えうる step が無い時だけ数えます。`PATH` を変えうる step は、actions/checkout・
+  upload-artifact・download-artifact・github-script 以外の `uses:` 全部（`uses: ./<dir>` の composite action は、その中の
+  step で判断します）と、文字に `GITHUB_PATH` か `GITHUB_ENV` を含む `run:`（読むだけでも）です。
+  なので setup-ci は全部の `setup-*` の後、install の直前に置きます。path で呼ぶ道具（`/opt/venv/bin/pip`・
+  `./node_modules/.bin/…`）は、推奨の形の時だけ守られていると数えます。この形は目安として数えるだけです。
+  setup-ci の shim を抜ける書き方（`sudo`・`poetry run`／`uv run`／`conda run`・alias・shell の関数・`hash -p` など）は
+  限りなくあり、install_guard はそれを見つけません。確実なのは上の推奨の形（明示して包む形）だけなので、そちらを使います。
+- **指摘が指す行:** `uses: ./<dir>` で呼んだ composite action の中の install は、呼んだ側の `uses:` の行を指し、
+  文に中の場所（`(inside <file>:<line>)`）を添えます。
+- **`partial`・`failed` になる時:** YAML として壊れた workflow・action の file は検査せず、注記に名前を出して
+  `partial` にします。1 MB を超える file があるか、workflow と action の file が 200 を超えると `failed` にします
+  （最後まで見られなかった検査を、指摘 0 とは言いません）。symlink は読まず、注記に名前を出します。
+  `.github/workflows` の下の symlink と、`.github/actions` の下の名前が `action.yml|yaml` の symlink・dir を指す symlink は
+  `partial` にもします。`.github/actions` の下のそれ以外の symlink（JS action の `node_modules/.bin` など）は名前を出すだけです。
+
+直し方は、secpatrol が自分の install でしているのと同じです。safe-chain の binary を版と sha256 で固定して取り、
+動くことを先に確かめてから、install を包みます。
+
+```yaml
+      - name: fetch safe-chain (pinned, sha256-checked)
+        shell: bash
+        env:
+          SAFE_CHAIN_VERSION: '1.5.30'
+          SAFE_CHAIN_SHA256: ad551abb1d6450150a2687f3e8f72c1d584a7d6f436c911956cba9a2005fdc42
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/safe-chain" && cd "$RUNNER_TEMP/safe-chain"
+          curl -fsSL -o safe-chain \
+            "https://github.com/AikidoSec/safe-chain/releases/download/${SAFE_CHAIN_VERSION}/safe-chain-linuxstatic-x64"
+          echo "${SAFE_CHAIN_SHA256}  safe-chain" | sha256sum -c -
+          chmod 0755 safe-chain
+      - name: install dependencies through safe-chain
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/safe-chain/safe-chain" npm safe-chain-verify   # 動かなければここで止まる
+          "$RUNNER_TEMP/safe-chain/safe-chain" npm ci --ignore-scripts
+          # venv の pip は、この命令の間だけ venv を PATH の先頭に
+          PATH="$PWD/.venv/bin:$PATH" "$RUNNER_TEMP/safe-chain/safe-chain" pip install -r requirements.txt
+```
+
+この例は x64 の Linux の runner 用です（`safe-chain-linuxstatic-x64` と `sha256sum`）。ほかの runner では、release に
+ある別の file（`safe-chain-linuxstatic-arm64`・`safe-chain-macos-arm64` など）と、その sha256（同じ版の
+`install-safe-chain.sh` の `SHA256_*`）を使います。例の `npm ci --ignore-scripts` は部品の install script も止める形です。
+`postinstall` が要る部品（esbuild・sharp など）があるなら、`--ignore-scripts` を外します。
+
+binary の file の名前は `safe-chain` のままにし、install の行には path をそのまま書きます（検査は命令の名前で見るため）。
+safe-chain は公開から 48 時間たっていない版を止めるので、lockfile の版を上げた直後の CI は、48 時間たつまで落ちることがあります。
+ただし急ぎの CVE を直す版は、Aikido が悪い物でないと確かめたうえで、この待ちを免除されます（safe-chain の README）。
+悪い部品の一覧（feed）に届かない時は、何も入れずに落ちます（入れないほうを選ぶ）。
+
+#### `osv_scanner`: lockfile の中の、悪いと知られている部品
+
+[osv-scanner](https://github.com/google/osv-scanner) v2.7.1 が repo の lockfile（`package-lock.json`・`yarn.lock`・
+`pnpm-lock.yaml`・`poetry.lock`・`requirements.txt`・`go.mod`・`Cargo.lock` など）を読み、**悪いと知られている**部品
+（`MAL-` の id・重さ critical）だけを指摘します。穴が知られている部品（GHSA・CVE）は trivy_fs と npm audit に任せます。
+同じ悪い npm の部品が、そちらにも GHSA として出ることがあります。
+
+- **外に出さない。** `--offline --no-resolve` で動くので、依存の一覧は機械の外に出ません。lockfile が使う言語の種類
+  （ecosystem）ごとに OSV の DB（npm と PyPI で約 250 MB）を `osv-vulnerabilities.storage.googleapis.com` から取り、
+  毎回新しい版が無いかを確かめます。なので、そこに届かない所では検査は**失敗**になります（0 件とは言いません）。
+- **DB の置き場**は、`OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY` を設定していればそこ、無ければ `$XDG_CACHE_HOME/osv-scanner`、
+  それも無ければ `~/.cache/osv-scanner` です。Docker の image は `/osv-cache`（`docker/compose.yaml` の volume）に置きます。
+- **repo の側では外す物を決められない:** repo の `.gitignore` と `osv-scanner.toml` は読みません（ADR-0010）。
+- **読めない lockfile があると失敗にします。** その分が黙って抜けるためです。わざと壊れた file（試験のデータ）なら、
+  [`exclude_paths`](#置き場ごと外すexclude_paths) でその置き場を外すと、失敗にせず file の名前を注記に出します。
+  読める lockfile が無い repo は、注記つきで「回った（ran）」になります（symlink の lockfile は読みません）。
+- **入れ方:** Docker の image には入っています。scan action は `install-scanners: 'true'` で入れます。ほかの所では
+  [v2.7.1 の release](https://github.com/google/osv-scanner/releases/tag/v2.7.1) から `osv-scanner_linux_amd64`
+  （か自分の機械に合う file）を取り、release の checksum と照らしてから、`osv-scanner` の名前で `PATH` に置きます。
+  設定に key を書いておらず osv-scanner も入っていない時は、注記つきで飛ばします。`osv_scanner: { enabled: true }` と
+  書いた時に入っていなければ失敗です。
+
+#### 自分の機械でも
+
+上の検査が見るのは repo だけです。開発する人は自分の機械でも部品を入れますが、そこに safe-chain があるかは検査では
+分かりません。自分で入れてください（macOS か Linux。Windows は safe-chain の README を見てください）。版を固定した
+install script を使います。script は、先に npm・Volta・nvm で入れた safe-chain があればそれを消してから、binary の
+sha256 を確かめ、`safe-chain setup` を走らせて、shell の
+package manager（npm・yarn・pnpm・pip など）が safe-chain を通るようにします。
+
+```bash
+curl -fsSL -o install-safe-chain.sh \
+  https://github.com/AikidoSec/safe-chain/releases/download/1.5.30/install-safe-chain.sh
+less install-safe-chain.sh        # 先に中身を読む
+sh install-safe-chain.sh          # ~/.safe-chain/bin に入れて `safe-chain setup` を走らせる
+# 新しい terminal を開いてから:
+npm safe-chain-verify             # safe-chain が効いていると出る
+npm install safe-chain-test       # 無害な試験用の部品。safe-chain が止めれば正しい
+```
+
+`npm install safe-chain-test` が止まらない時は、shell がまだ safe-chain を使っていません（新しい terminal を開くか、
+`safe-chain setup` をもう一度走らせます）。
+
+#### この版に上げる時
+
+`osv_scanner` と `install_guard` は既定で ON です。profile に書いていない時は、repo を読む検査（semgrep・gitleaks・
+trivy_fs・npm_audit・zizmor・checkov・trivy_config）が 1 つでも ON の時だけ ON になります。AWS だけ・DAST だけの
+profile が勝手に repo を読み始めることはありません。
+
+- **上げた後の最初の回**は、2 つの検査が見つけた物を `new` として出し、exit `1` で終わります。secpatrol が黙って
+  baseline に入れることはしません。
+- 回したくない時は、profile の `scanners` に `osv_scanner: { enabled: false }`・`install_guard: { enabled: false }` と
+  書きます。回したまま個々の指摘を認める時は、[受け入れ](#受け入れignore-の-file) か
+  [`exclude_paths`](#置き場ごと外すexclude_paths) を使います。
+- osv-scanner が入っておらず key も書いていない所では、`osv_scanner` は失敗ではなく注記つきの「飛ばした（skipped）」になります。
+
+#### この 2 つの検査が約束しないこと
+
+- `install_guard` が見るのは GitHub Actions だけです。GitLab CI などほかの CI・Dockerfile・Makefile・shell script は
+  見ません。`run:` の文字を照らすだけなので、script の中の install（`run: ./install.sh`）や変数で組み立てた命令は
+  見つけられません。逆に、動かない install の語（`echo` の中など）を指摘することがあります（受け入れで外します）。
+- 自分で install する `uses:` の action（cypress-io/github-action・pnpm/action-setup の `run_install` など）の中、
+  ほかの repo の action や reusable workflow の中、その場で取って動かす命令（`npx`・`pnpm dlx`・`yarn dlx`・`bunx`・`uvx`・
+  `pipx run`）は見ません。
+- `safe-chain setup-ci` の形は目安として守りと数えるだけで、その shim を抜ける書き方は見つけません。例: setup-ci の後の
+  `sudo pip install x`・`sudo -E npm ci`・`su runner -c "npm ci"`・`poetry run pip install x`・`uv run pip install x`・
+  `conda run -n e pip install x`・`pipenv run …`・`hatch run …`・`alias npm=…`・`npm` という名の shell の関数・
+  `hash -p /usr/bin/npm npm`・setup-ci と同じ step で venv の `bin` を `$GITHUB_PATH` に書く形・`PATH=/opt/x:$PATH bash -c "npm ci"`。
+  確実なのは install そのものを `safe-chain npm ci` のように明示して包む形だけです。
+- cache から戻した部品（`setup-*` の `cache:`・`actions/cache`）は、守りのある job でも safe-chain を通りません。
+- `osv_scanner` が見るのは lockfile にある依存だけで、OSV の DB に載った悪い部品だけです。出たばかりの物を止めるのが
+  safe-chain の役目です。その safe-chain も Aikido の一覧に頼っていて、一覧に無い物は止めません。
+- 開発する人の機械に safe-chain が入っているかは、repo からは確かめられません。
 
 ### 画面（dashboard）
 
@@ -802,9 +1142,9 @@ profile ごとの見出し（穴・受け入れ・直った・停滞・新規）
 サーバも DB も要らず、画面は外へ通信しません（CSP で browser の側でも止めます）。file を開くだけで
 見られ、費用は **$0** です。
 
-一番上で、資料の 10 検査を判定します:
+一番上で、資料の 12 検査を判定します:
 <!-- documented-checks:ja -->
-`gitleaks`・`semgrep`・`trivy_fs`・`npm_audit`・`zizmor`・`checkov`・`trivy_config`・`prowler`・`zap`・`nuclei`。
+`gitleaks`・`semgrep`・`trivy_fs`・`npm_audit`・`zizmor`・`checkov`・`trivy_config`・`prowler`・`zap`・`nuclei`・`osv_scanner`・`install_guard`。
 「報告された抜け無しで回った」と出すのは、その検査器を有効にした全部の profile で、最新の回が 2 日
 以内・失敗も飛ばしも無い・見られなかった範囲が 0・検査の数が 0 でない時だけです。それ以外は理由を
 付けて「回っていない」か「不明」と出します。region・URL・path の設定が十分か（全範囲か）は確かめません。
@@ -944,6 +1284,8 @@ docker compose -f docker/compose.yaml -f docker/compose.proxy.yaml up -d admin p
 
 既定構成は **$0**（無料・ローカル実行のスキャナと無料の公開脆弱性データのみ）。有料
 要素はすべてオプトインです。詳細は上の [Cost](#cost) 表を参照してください。
+osv-scanner・install_guard・safe-chain も $0 です。OSV の DB（ecosystem ごと・npm と PyPI で約 250 MB）は公開の置き場から
+取るので、かかるのは通信量だけです。
 
 ### job を動かす runner（GitHub の runner か自前の runner か）
 
@@ -963,7 +1305,7 @@ gh variable delete SECPATROL_RUNS_ON                                          # 
 この例の workflow を自前の runner で動かす時は、次を満たしてください。
 
 - **使い捨ての runner**（`--ephemeral` か just-in-time の runner で、job ごとに新しい runner）にする。例では、
-  `build`（秘密を持たず、install script を動かす `npm ci` を実行）と `scan`（使う時は秘密の管理ツールの token と、クラウドの認証情報を持つ）
+  `build`（秘密を持たず、safe-chain を通した `npm ci --ignore-scripts` の後に `npm run build` を実行）と `scan`（使う時は秘密の管理ツールの token と、クラウドの認証情報を持つ）
   を別の job に分けていますが、この分け方が秘密を守れるのは、2 つの job が同じ runner を使わない時だけです。runner が
   使い回されると、`build` が書き換えた道具（`_work/_tool`・`~`）を `scan` が秘密を持ったまま動かせてしまい、この守りは
   効きません。この用途だけの runner group に入れるのは、使い捨てに加えてするもので、代わりにはなりません。
@@ -971,7 +1313,9 @@ gh variable delete SECPATROL_RUNS_ON                                          # 
   `setup-node` は Node 22 を、`setup-python` は Ubuntu 向けに作られた Python 3.12 を入れ、スキャナは `$RUNNER_TEMP`
   に入ります（sudo は不要）。
 - **次の通信先に届くこと**: github.com（release と artifact の取得を含む）・npm の registry・PyPI・semgrep.dev
-  （ルール）・Trivy の DB（ghcr.io か mirror.gcr.io）・CISA KEV と EPSS、使う時は秘密の管理ツールとクラウドの API。
+  （ルール）・Trivy の DB（ghcr.io か mirror.gcr.io）・OSV の DB（osv-vulnerabilities.storage.googleapis.com）・
+  safe-chain の悪い部品の一覧（malware-list.aikido.dev。safe-chain と osv-scanner の binary は github.com の release から）・
+  CISA KEV と EPSS、使う時は秘密の管理ツールとクラウドの API。
   自前の runner にしても、job が自分の機械で動くだけで、検査が外と通信しなくなるわけではありません。
 
 **public の repo** は自前の runner に向けないでください。誰でも fork から、あなたの runner の label を指定した

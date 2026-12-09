@@ -171,7 +171,7 @@ describe('globKeysOf: one place decides', () => {
 });
 
 function profile(): Profile {
-  const off = ['gitleaks', 'trivy_fs', 'npm_audit', 'zizmor', 'checkov', 'trivy_config', 'terraformer', 'prowler', 'zap', 'nuclei', 'strix', 'hexstrike'];
+  const off = ['gitleaks', 'trivy_fs', 'npm_audit', 'zizmor', 'checkov', 'trivy_config', 'osv_scanner', 'install_guard', 'terraformer', 'prowler', 'zap', 'nuclei', 'strix', 'hexstrike'];
   const body = `    scanners:\n      semgrep: { enabled: true }\n${off.map((s) => `      ${s}: { enabled: false }`).join('\n')}`;
   const r = parseConfig(`version: 1\nprofiles:\n  default:\n${body}`);
   if (!r.ok) throw new Error(r.errors.join('; '));

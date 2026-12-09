@@ -135,7 +135,7 @@ describe('secscan.yaml actions profile wiring', () => {
       .filter(([, s]) => s.enabled)
       .map(([name]) => name)
       .sort();
-    expect(enabled).toEqual(['gitleaks', 'npm_audit', 'semgrep', 'trivy_fs', 'zizmor']);
+    expect(enabled).toEqual(['gitleaks', 'install_guard', 'npm_audit', 'osv_scanner', 'semgrep', 'trivy_fs', 'zizmor']);
     expect(p.ai.enabled).toBe(false);
     expect(p.target.urls).toEqual([]);
     expect(p.target.repo.token_env).toBe('SECPATROL_TARGET_TOKEN');

@@ -11,7 +11,7 @@ import { STANDING_NOTES, sortForReport, type CarriedForwardGroup, type ReportInp
 import type { LoadedProfile } from './load.js';
 import { IDENTITY_MASKER, maskNet, type Masker } from './mask.js';
 
-/** The ten checks the README documents (ADR-0008 §8). Pinned against the README in a test. */
+/** The twelve checks the README documents (ADR-0008 §8). Pinned against the README in a test. */
 export const DOCUMENTED_SCANNERS = [
   'gitleaks',
   'semgrep',
@@ -23,6 +23,8 @@ export const DOCUMENTED_SCANNERS = [
   'prowler',
   'zap',
   'nuclei',
+  'osv_scanner',
+  'install_guard',
 ] as const;
 
 /** A profile whose latest run is older than this is shown as stopped (ADR-0007 §4). */
@@ -307,7 +309,7 @@ export function reconcile(report: ReportInput, headline: Record<string, unknown>
   });
 }
 
-/** §8: the ten documented checks, judged over every profile that enables them. */
+/** §8: the documented checks (DOCUMENTED_SCANNERS; the page reads their count from verdictSummary.total), judged over every profile that enables them. */
 export function buildVerdicts(profiles: readonly ProfileView[], reports: ReadonlyMap<string, ReportInput>, now: Date): Verdict[] {
   const blocked = profiles.filter((p) => !p.readable || p.sameRun === false);
   return DOCUMENTED_SCANNERS.map((id) => {

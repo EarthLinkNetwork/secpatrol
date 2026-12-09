@@ -57,6 +57,8 @@ describe('build action run script (executed under an npm shim)', () => {
   let dumpFile: string;
   let githubEnv: string;
   let shimDir: string;
+  let runnerTemp: string;
+  let safeChainLog: string;
 
   beforeEach(() => {
     base = mkdtempSync(join(tmpdir(), 'secscan-build-step-'));
@@ -76,6 +78,20 @@ describe('build action run script (executed under an npm shim)', () => {
     ].join('\n');
     writeFileSync(join(shimDir, 'npm'), npm);
     chmodSync(join(shimDir, 'npm'), 0o755);
+    // safe-chain shim at the literal path the step calls: records its argv, answers the verify,
+    // and runs the wrapped package manager (the npm shim above) like the real binary does.
+    runnerTemp = join(base, 'runner-temp');
+    safeChainLog = join(base, 'safe-chain-calls.txt');
+    mkdirSync(join(runnerTemp, 'safe-chain'), { recursive: true });
+    const sc = [
+      '#!/bin/bash',
+      `printf '%s\\n' "$*" >> "${safeChainLog}"`,
+      'if [ "$2" = safe-chain-verify ]; then exit 0; fi',
+      'exec "$@"',
+      '',
+    ].join('\n');
+    writeFileSync(join(runnerTemp, 'safe-chain', 'safe-chain'), sc);
+    chmodSync(join(runnerTemp, 'safe-chain', 'safe-chain'), 0o755);
   });
 
   afterEach(() => {
@@ -92,6 +108,7 @@ describe('build action run script (executed under an npm shim)', () => {
         SOURCE_PATH: sourcePath,
         GITHUB_ACTION_PATH: join(ROOT, '.github', 'actions', 'build'),
         GITHUB_OUTPUT: githubEnv,
+        RUNNER_TEMP: runnerTemp,
       },
     });
   }
@@ -117,7 +134,12 @@ describe('build action run script (executed under an npm shim)', () => {
     expect(calls).toHaveLength(2);
     const [ci, build] = calls as [string[], string[]];
     expect(ci[0]).toBe(REAL_ROOT);
-    expect(ci.slice(1)).toEqual(['ci']);
+    expect(ci.slice(1)).toEqual(['ci', '--ignore-scripts', '--cache', join(runnerTemp, 'npm-cache'), '--no-audit', '--no-fund']);
+    // npm ci went through safe-chain, after safe-chain's own verify (spec 2026-12-09 §A1).
+    expect(readFileSync(safeChainLog, 'utf8').trim().split('\n')).toEqual([
+      'npm safe-chain-verify',
+      `npm ci --ignore-scripts --cache ${join(runnerTemp, 'npm-cache')} --no-audit --no-fund`,
+    ]);
     expect(build[0]).toBe(REAL_ROOT);
     expect(build.slice(1)).toEqual(['run', 'build']);
 

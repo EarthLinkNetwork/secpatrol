@@ -81,7 +81,8 @@ writing):
   validate/run/report/diff/dashboard only (`src/cli.ts:224-416`); runtime deps are commander, yaml, zod
   (`package.json:19-23`).
 - No plugin system. A scanner is wired by hand in 4-6 places: the strict `scannersSchema` with 13 fixed keys
-  (`src/config/schema.ts:19-35`), `ADAPTERS` (`src/core/pipeline.ts:39-50`), `SCANNER_FINDING_NAMES`
+  (`src/config/schema.ts:19-35`; 15 since 2026-12-09, when `osv_scanner` and `install_guard` were added, ADR-0001
+  Amendment 1), `ADAPTERS` (`src/core/pipeline.ts:39-50`), `SCANNER_FINDING_NAMES`
   (`src/core/pipeline.ts:65-76`), `SCANNER_CMDS` (`src/core/exec.ts:218-312`), special cases for ZAP/Prowler in
   `realExecutor` (`src/core/exec.ts:379-388`), `DOCUMENTED_SCANNERS` (`src/dashboard/data.ts:13`) and the
   Dockerfile (`docker/Dockerfile:20-53`). terraformer, strix and hexstrike have no adapter and are skipped with

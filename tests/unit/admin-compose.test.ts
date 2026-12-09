@@ -96,6 +96,62 @@ function checkServices(services: Record<string, Svc>): void {
   }
 }
 
+/** The image-wide OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY the Dockerfile sets (every service built from it inherits it). */
+function imageOsvCache(): string | undefined {
+  const m = /^ENV OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=(\S+)$/m.exec(readFileSync(join(root, 'docker', 'Dockerfile'), 'utf8'));
+  return m?.[1];
+}
+
+function usesSecscanImage(svc: Svc): boolean {
+  return /(^|\/)docker\/Dockerfile$/.test((svc.build as { dockerfile?: string } | undefined)?.dockerfile ?? '');
+}
+
+/** Mount targets with their source and whether they are read-only (short syntax `src:target[:ro]`). */
+function mounts(svc: Svc): { source: string; target: string; ro: boolean }[] {
+  const v = svc.volumes;
+  if (!Array.isArray(v)) return [];
+  return v.map((x) => {
+    if (typeof x !== 'string') {
+      const o = x as { source?: string; target?: string; read_only?: boolean };
+      return { source: o.source ?? '', target: o.target ?? '', ro: o.read_only === true };
+    }
+    const parts = x.split(':');
+    return { source: parts[0] ?? '', target: parts[1] ?? '', ro: parts.slice(2).some((p) => p.split(',').includes('ro')) };
+  });
+}
+
+function tmpfsTargets(svc: Svc): string[] {
+  const t = svc.tmpfs;
+  return (Array.isArray(t) ? t : t === undefined ? [] : [t]).map((x) => String(x).split(':')[0] ?? '');
+}
+
+/**
+ * §B3 invariant: a read_only service that has OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY (its own environment, or
+ * the image ENV when built from docker/Dockerfile) can write that path — a rw volume at the path or above it,
+ * or a tmpfs above it. A named volume at the path belongs to one service only, so two never write one DB.
+ */
+function checkOsvCache(services: Record<string, Svc>): void {
+  const image = imageOsvCache();
+  expect(image, 'the Dockerfile sets an image-wide OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY').toBeDefined();
+  const owner = new Map<string, string>();
+  const under = (path: string, dir: string): boolean => dir !== '' && (path === dir || path.startsWith(dir.endsWith('/') ? dir : `${dir}/`));
+  let checked = 0;
+  for (const [name, svc] of Object.entries(services)) {
+    const env = (svc.environment ?? {}) as Record<string, string>;
+    const path = env.OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY ?? (usesSecscanImage(svc) ? image : undefined);
+    if (!path || svc.read_only !== true) continue;
+    checked += 1;
+    const vol = mounts(svc).find((m) => under(path, m.target));
+    const tmp = tmpfsTargets(svc).some((t) => under(path, t));
+    expect(Boolean((vol && !vol.ro) || (!vol && tmp)), `${name} can write its osv cache ${path}`).toBe(true);
+    if (vol && !vol.source.startsWith('/') && !vol.source.startsWith('.')) {
+      expect(owner.get(vol.source), `${name} does not share the osv volume ${vol.source}`).toBeUndefined();
+      owner.set(vol.source, name);
+    }
+  }
+  expect(checked, 'the services built from the image are checked').toBeGreaterThanOrEqual(4);
+}
+
 function composeAvailable(): boolean {
   try {
     execFileSync('docker', ['compose', 'version'], { stdio: 'ignore', timeout: 20_000 });
@@ -130,6 +186,44 @@ describe('compose: admin service (admin-ui-min §7)', () => {
     const dockerfile = readFileSync(join(root, 'docker', 'Dockerfile'), 'utf8');
     expect(dockerfile).toMatch(/mkdir -p [^\n]*\/trivy-cache/);
     expect(dockerfile).toMatch(/chown -R 10001:10001 [^\n]*\/trivy-cache/);
+  });
+
+  it('the osv-scanner DB: the admin keeps it in its own volume, owned by 10001 in the image (spec 2026-12-09 §B3)', () => {
+    const services = staticServices();
+    const admin = services.admin!;
+    expect(volumeSources(admin)).toContain('osv-cache:/osv-cache');
+    expect((admin.environment as Record<string, string>).OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY).toBe('/osv-cache');
+    const raw = parse(readFileSync(composePath, 'utf8'), { merge: true }) as { volumes: Record<string, unknown> };
+    expect(Object.keys(raw.volumes)).toContain('osv-cache');
+    const dockerfile = readFileSync(join(root, 'docker', 'Dockerfile'), 'utf8');
+    expect(dockerfile).toMatch(/mkdir -p [^\n]*\/osv-cache/);
+    expect(dockerfile).toMatch(/chown -R 10001:10001 [^\n]*\/osv-cache/);
+    expect(dockerfile).toMatch(/^ENV OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=\/osv-cache$/m);
+  });
+
+  it('every read_only service with an OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY (its own or the image ENV) can write that path, and no two share a volume there (§B3)', () => {
+    checkOsvCache(staticServices());
+  });
+
+  it('a read_only service left on the read-only image /osv-cache, or two services sharing one osv volume, is caught', () => {
+    const s = staticServices();
+    s.secscan = { ...s.secscan, volumes: (s.secscan!.volumes as string[]).filter((v) => !v.endsWith(':/osv-cache')) };
+    expect(() => checkOsvCache(s)).toThrow();
+    const t = staticServices();
+    t.dashboard = { ...t.dashboard, environment: {} };
+    expect(() => checkOsvCache(t)).toThrow();
+    const u = staticServices();
+    u.scheduler = {
+      ...u.scheduler,
+      volumes: (u.scheduler!.volumes as string[]).map((v) => (v.endsWith(':/osv-cache') ? 'osv-cache-secscan:/osv-cache' : v)),
+    };
+    expect(() => checkOsvCache(u)).toThrow();
+    const w = staticServices();
+    w.scheduler = {
+      ...w.scheduler,
+      volumes: (w.scheduler!.volumes as string[]).map((v) => (v.endsWith(':/osv-cache') ? 'osv-cache-scheduler:/osv-cache:ro' : v)),
+    };
+    expect(() => checkOsvCache(w)).toThrow();
   });
 
   it('an admin /tmp without a size, or without the CLI config, is caught', () => {
@@ -181,6 +275,7 @@ describe('compose: admin service (admin-ui-min §7)', () => {
       const cfg = JSON.parse(out) as { services: Record<string, Svc> };
       expect(Object.keys(cfg.services)).toEqual(expect.arrayContaining(['admin', 'secscan', 'scheduler', 'zap']));
       checkServices(cfg.services);
+      checkOsvCache(cfg.services);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

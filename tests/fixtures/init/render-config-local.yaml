@@ -27,6 +27,7 @@ profiles:
       nuclei:       { enabled: false }
       strix:        { enabled: false }
       hexstrike:    { enabled: false }
+      # osv_scanner, install_guard: left out, so on by default; write "<name>: { enabled: false }" to turn one off.
     allowlist: { hosts: [], allow_non_local: false, reason: null, expires: null }
     ai:
       enabled: false        # AI re-check is off: $0. See the README to turn it on.

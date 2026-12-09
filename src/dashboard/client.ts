@@ -89,9 +89,11 @@ if (D.masked) add(app, el('p', 'warn', '--mask-ids で作った画面です。�
 if (D.profileFilter) add(app, el('p', 'warn', '--profile で絞った画面です（' + D.profileFilter.join(', ') + '）。他の profile は判定に入っていません。'));
 
 // ---- 1. documented checks ----
-guarded('資料の 10 検査', function () {
-  var s = section('資料の 10 検査');
-  add(s, el('p', 'big', '資料の 10 検査のうち ' + D.verdictSummary.ok + ' 個が、報告された抜け無しで回った'));
+// The count is the documented list's length (data.ts DOCUMENTED_SCANNERS), never a number written here.
+guarded('資料の検査', function () {
+  var docName = '資料の ' + D.verdictSummary.total + ' 検査';
+  var s = section(docName);
+  add(s, el('p', 'big', docName + 'のうち ' + D.verdictSummary.ok + ' 個が、報告された抜け無しで回った'));
   var bad = D.verdicts.filter(function (v) { return v.status !== 'ok'; });
   if (bad.length > 0) {
     var ul = el('ul');
@@ -232,7 +234,7 @@ guarded('検査器', function () {
   add(s, el('p', 'muted', '止めている・回っていない検査器も全部出しています。失敗・飛ばしの理由は secpatrol が書いた前半（最初の「: 」より前）と種類だけです。検査器の出力（stderr）の中身は CI の log か report.json を見てください。'));
   var head = ['検査器'].concat(D.profiles.map(function (p) { return p.name; }));
   add(s, table(head, D.scanners.map(function (sc) {
-    var cells = [td([el('b', null, sc.id), sc.documented ? '' : el('div', 'muted', '資料の 10 検査の外')])];
+    var cells = [td([el('b', null, sc.id), sc.documented ? '' : el('div', 'muted', '資料の ' + D.verdictSummary.total + ' 検査の外')])];
     D.profiles.forEach(function (p) {
       var c = p.cells[sc.id];
       var kids = [tag(CELL_JA[c.state] || c.state, CELL_CLS[c.state] || 'unk')];

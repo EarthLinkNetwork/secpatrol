@@ -19,7 +19,7 @@ import { renderMarkdown } from '../../src/report/markdown.js';
 import { cellFor } from '../../src/dashboard/data.js';
 import { reportShapeProblem } from '../../src/dashboard/shape.js';
 
-const OFF = ['semgrep', 'gitleaks', 'trivy_fs', 'npm_audit', 'checkov', 'trivy_config', 'terraformer', 'prowler', 'zap', 'nuclei', 'strix', 'hexstrike'];
+const OFF = ['semgrep', 'gitleaks', 'trivy_fs', 'npm_audit', 'checkov', 'trivy_config', 'osv_scanner', 'install_guard', 'terraformer', 'prowler', 'zap', 'nuclei', 'strix', 'hexstrike'];
 
 function zizmorProfile(): Profile {
   const yaml =

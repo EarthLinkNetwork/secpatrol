@@ -26,6 +26,8 @@ const ALL_SCANNERS = [
   'zizmor',
   'checkov',
   'trivy_config',
+  'osv_scanner',
+  'install_guard',
   'terraformer',
   'prowler',
   'zap',

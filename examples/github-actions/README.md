@@ -9,13 +9,13 @@ workflow の例です。自分の repo を検査する使い方と、中央の r
 どちらも secpatrol リポジトリに同梱の action です。secpatrol 自身からは `uses: ./.github/actions/<name>`、
 別 repo からは `uses: EarthLinkNetwork/secpatrol/.github/actions/<name>@<SHA>` で呼びます（下記「2 つの呼び方」）。
 
-- `./.github/actions/build` — `npm ci && npm run build` を行い、`dist/` ＋ `package.json` ＋
+- `./.github/actions/build` — 版と sha256 で固定した safe-chain を通した `npm ci --ignore-scripts` の後に `npm run build` を行い、`dist/` ＋ `package.json` ＋
   `package-lock.json` だけを artifact に載せる。secret も `id-token` も持たない job で呼ぶ。
 - `./.github/actions/scan` — artifact を展開した場所を `artifact-path` で受け取り、`dist/cli.js` を
   **`env -i` で絞った環境**だけで実行する。`action_path` 側のコードは動かさない。
 
 build job と scan job は **同じ runner label・同じ `node-version`** で呼ぶこと（`dist/` は pure JS だが
-`npm ci --omit=dev` を artifact 側で行うため）。
+`npm ci --omit=dev` を artifact 側で行うため。これも safe-chain を通した `--ignore-scripts` の install）。
 
 ## 2 つの呼び方 — 同梱 (`./`) と外部 SHA 固定 (`@<SHA>`)
 
@@ -26,7 +26,7 @@ build job と scan job は **同じ runner label・同じ `node-version`** で�
 | 例 | `secpatrol-repo-scan.yml` | `external-user-repo-scan.yml` / `external-central-scan.yml` |
 
 外部から呼ぶとき、build は **呼び出し側の workspace ではなく action 自身の source ツリー**
-（`$GITHUB_ACTION_PATH`、GitHub が `@<SHA>` を展開した secpatrol のチェックアウト）を `npm ci && npm run build`
+（`$GITHUB_ACTION_PATH`、GitHub が `@<SHA>` を展開した secpatrol のチェックアウト）を safe-chain を通した `npm ci --ignore-scripts` の後に `npm run build`
 します。だから呼び出し側に secpatrol の `package.json` は不要です（`source-path` 入力で build 対象を上書き可）。
 scan は config を **呼び出し側 workspace** から、scanner の lockfile を **action 側（`@<SHA>`）** から読むので、
 両方が正しく解決されます。この別 repo から呼ぶ経路は `.github/workflows/action-ci.yml` の `caller-sim` job が、

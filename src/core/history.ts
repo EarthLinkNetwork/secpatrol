@@ -46,14 +46,14 @@ export function classifyReason(reason: string): ReasonCategory {
   const sep = reason.indexOf(': ');
   const head = (sep >= 0 ? reason.slice(0, sep) : reason).toLowerCase();
   if (/timeout/.test(head)) return 'timeout';
-  if (/parse failed|report unreadable/.test(head)) return 'parse-failed';
-  if (/findings exit code|\(findings\) but wrote no|but the report is empty/.test(head)) return 'empty-report';
+  if (/parse failed|report unreadable|report is not json|report has no results array|result without a source path|file outside the scan target/.test(head)) return 'parse-failed';
+  if (/findings exit code|\(findings\) but wrote no|but the report is empty|but the report holds no/.test(head)) return 'empty-report';
   if (/check count|empty run/.test(head)) return 'check-count-drop';
   if (/^target\.aws\.|no target configured|_url unset|deferred/.test(head)) return 'not-configured';
   if (/aws の資格|credentials|caller identity|role arn/.test(head)) return 'credential';
-  if (/error log has .* cannot be attributed|scopes errored/.test(head)) return 'partial-scan';
+  if (/error log has .* cannot be attributed|scopes errored|could not read part of the input/.test(head)) return 'partial-scan';
   if (/^(scan )?target .* (is (empty|unreadable)|is not a git repository|has a \.git|has an unreadable \.git|points at gitdir)/.test(head)) return 'unreadable-target';
-  if (/cannot run|no adapter|no runner|daemon unavailable/.test(head)) return 'unavailable';
+  if (/cannot run|no adapter|no runner|daemon unavailable|is not installed/.test(head)) return 'unavailable';
   if (/ exited | exited$|killed by|exited with no status|daemon run failed/.test(head)) return 'exit-code';
   if (/produced no output/.test(head)) return 'no-output';
   return 'other';

@@ -149,6 +149,13 @@ describe('classifyReason', () => {
     ['target /tmp/x points at gitdir /tmp/y, which does not exist (worktree checkout whose repository is not mounted)', 'unreadable-target'],
     ['prowler error log has 2 line(s) that cannot be attributed to a service (first: "x"); treating as a failed run and keeping the whole baseline', 'partial-scan'],
     ['5 of 6 service×region scopes errored (ratio 0.83 > 0.5); treating as a failed run and keeping the whole baseline', 'partial-scan'],
+    ['osv-scanner is not installed; install it or set osv_scanner.enabled (README "Supply-chain attacks at install time")', 'unavailable'],
+    ['osv-scanner could not read part of the input, so its report is incomplete: Error during extraction: (extracting as x) a: could not extract: y', 'partial-scan'],
+    ['osv-scanner exited 1 (found) but the report holds no vulnerability — partial or unreadable scan', 'empty-report'],
+    ['osv-scanner reported a file outside the scan target: /elsewhere/package-lock.json', 'parse-failed'],
+    ['osv-scanner report is not JSON', 'parse-failed'],
+    ['osv-scanner report has no results array', 'parse-failed'],
+    ['osv-scanner report has a result without a source path', 'parse-failed'],
     ['something nobody emits', 'other'],
   ])('%s → %s', (reason, category) => {
     expect(classifyReason(reason)).toBe(category);
@@ -306,7 +313,7 @@ describe('stores write the history next to latest.json', () => {
 // is scanner stderr, an error message or a parser snippet (those always follow ": ").
 describe('reason heads never carry outside text (dashboard rule)', () => {
   const HERE = dirname(fileURLToPath(import.meta.url));
-  const FILES = ['src/core/pipeline.ts', 'src/core/exec.ts', 'src/cspm/prowler-runner.ts'];
+  const FILES = ['src/core/pipeline.ts', 'src/core/exec.ts', 'src/core/osv-run.ts', 'src/cspm/prowler-runner.ts'];
   const ALLOWED_HEAD_VALUES = new Set([
     'bin', // the scanner binary name from the command table
     'cwd', // the configured scan target path

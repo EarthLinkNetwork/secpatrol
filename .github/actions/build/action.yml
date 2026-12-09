@@ -1,6 +1,6 @@
 # secpatrol build composite action.
 # id-token も secrets も持たない job で実行する前提: ここでは devDependencies を含む
-# 素の `npm ci` + `npm run build` を行い、実行に必要な最小セット
+# `npm ci` (safe-chain で包み --ignore-scripts) + `npm run build` を行い、実行に必要な最小セット
 # (dist/ + package.json + package-lock.json) だけを artifact に載せる。
 # scan job は artifact 側で `npm ci --omit=dev --ignore-scripts` を行うため、
 # build と scan は同じ runner label・同じ Node 版で呼び出すこと。
@@ -48,6 +48,22 @@ runs:
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: ${{ inputs.node-version }}
+    # Every npm/pip install below runs through this pinned, sha256-checked safe-chain binary, called by
+    # its literal path (nothing is put on PATH or GITHUB_PATH). Same version and sha256 as
+    # docker/checksums.txt and the scan action (tests/unit/self-supply-chain.test.ts).
+    - name: fetch safe-chain (pinned, sha256-checked)
+      shell: bash
+      env:
+        SAFE_CHAIN_VERSION: '1.5.30'
+        SAFE_CHAIN_SHA256: ad551abb1d6450150a2687f3e8f72c1d584a7d6f436c911956cba9a2005fdc42
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/safe-chain"
+        cd "$RUNNER_TEMP/safe-chain"
+        curl -fsSL --connect-timeout 30 --retry 5 --retry-delay 10 --retry-all-errors -o safe-chain \
+          "https://github.com/AikidoSec/safe-chain/releases/download/${SAFE_CHAIN_VERSION}/safe-chain-linuxstatic-x64"
+        echo "${SAFE_CHAIN_SHA256}  safe-chain" | sha256sum -c -
+        chmod 0755 safe-chain
     - name: build secscan
       id: src
       shell: bash
@@ -71,7 +87,13 @@ runs:
         case "$SRC" in *$'\n'*|*$'\r'*) echo "::error::source-path must not contain a newline"; exit 1;; esac
         echo "path=$SRC" >> "$GITHUB_OUTPUT"
         cd "$SRC"
-        npm ci
+        "$RUNNER_TEMP/safe-chain/safe-chain" npm safe-chain-verify
+        for attempt in 1 2 3; do
+          "$RUNNER_TEMP/safe-chain/safe-chain" npm ci --ignore-scripts --cache "$RUNNER_TEMP/npm-cache" --no-audit --no-fund && break
+          if [ "$attempt" = 3 ]; then exit 1; fi
+          echo "install failed (attempt $attempt of 3), retrying in 10s" >&2
+          sleep 10
+        done
         npm run build
     - name: set up pinned Python for the prowler sdist wheels
       if: ${{ inputs.prowler-wheels == 'true' }}
@@ -96,12 +118,24 @@ runs:
             exit 1
           fi
           python3 -m venv "$RUNNER_TEMP/prowler-wheel-venv"
+          # safe-chain runs the venv's pip (first on PATH for this command only).
+          PATH="$RUNNER_TEMP/prowler-wheel-venv/bin:$PATH" "$RUNNER_TEMP/safe-chain/safe-chain" pip safe-chain-verify
           # The build backend itself: hash-locked wheels only (installing it runs no code).
-          "$RUNNER_TEMP/prowler-wheel-venv/bin/pip" install \
-            --require-hashes --only-binary ':all:' --no-deps -r "$BUILD_DEPS"
+          for attempt in 1 2 3; do
+            PATH="$RUNNER_TEMP/prowler-wheel-venv/bin:$PATH" "$RUNNER_TEMP/safe-chain/safe-chain" pip install \
+              --no-cache-dir --require-hashes --only-binary ':all:' --no-deps -r "$BUILD_DEPS" && break
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "install failed (attempt $attempt of 3), retrying in 10s" >&2
+            sleep 10
+          done
           # The sdists: hash-locked; built with the pinned backend only (no build isolation fetch).
-          "$RUNNER_TEMP/prowler-wheel-venv/bin/pip" wheel \
-            --require-hashes --no-build-isolation --no-deps -w "$WH" -r "$SDIST"
+          for attempt in 1 2 3; do
+            PATH="$RUNNER_TEMP/prowler-wheel-venv/bin:$PATH" "$RUNNER_TEMP/safe-chain/safe-chain" pip wheel \
+              --no-cache-dir --require-hashes --no-build-isolation --no-deps -w "$WH" -r "$SDIST" && break
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "install failed (attempt $attempt of 3), retrying in 10s" >&2
+            sleep 10
+          done
         fi
         ( cd "$WH" && { ls *.whl >/dev/null 2>&1 && sha256sum *.whl || true; } > SHA256SUMS )
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

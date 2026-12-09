@@ -202,7 +202,7 @@ describe('aggregation invariants', () => {
 describe('scanner table and the documented-check verdict', () => {
   it('shows every schema scanner per profile, failures and disabled ones included', () => {
     const web = data.profiles.find((p) => p.name === 'web-repo')!;
-    expect(Object.keys(web.cells)).toHaveLength(13);
+    expect(Object.keys(web.cells)).toHaveLength(15);
     expect(web.cells.semgrep).toEqual({ state: 'failed', category: 'exit-code', head: 'semgrep exited 2' });
     expect(web.cells.gitleaks!.state).toBe('ran');
     expect(web.cells.prowler!.state).toBe('disabled');
@@ -215,9 +215,9 @@ describe('scanner table and the documented-check verdict', () => {
     expect(aws.excluded).toEqual([expect.objectContaining({ scanner: 'prowler', kind: 'check', name: 'awslambda_function_no_secrets_in_code' })]);
   });
 
-  it('judges the ten documented checks without making them look better than they are', () => {
+  it('judges the twelve documented checks without making them look better than they are', () => {
     const v = Object.fromEntries(data.verdicts.map((x) => [x.scanner, x]));
-    expect(data.verdicts).toHaveLength(10);
+    expect(data.verdicts).toHaveLength(12);
     expect(v.gitleaks!.status).toBe('ok');
     expect(v.gitleaks!.okProfiles).toBe(1);
     expect(v.gitleaks!.enabledProfiles).toBe(1);
@@ -226,7 +226,7 @@ describe('scanner table and the documented-check verdict', () => {
     expect(v.prowler!.excluded).toBe(1);
     expect(v.zap!.status).toBe('not-ran');
     expect(v.zap!.reasons).toEqual(['どの profile でも止めている']);
-    expect(data.verdictSummary).toEqual({ ok: 6, total: 10 });
+    expect(data.verdictSummary).toEqual({ ok: 6, total: 12 });
   });
 
   it('an older report without the new fields is "unknown", never "ran"', () => {

@@ -74,7 +74,7 @@ difference is listed in §2.4 with how it is resolved. D-1 (where scanners run) 
 - G-10. A run's state and reason are fixed codes only (§3.5): per-scanner reason codes of ADR-0008 from the report,
   and a run-level code from a fixed table. Scanner and CLI stdout/stderr is never stored or shown.
 - G-11. The child process that runs a scan gets only the scanner allowlist environment of `buildScannerEnv`
-  (`src/core/scanner-env.ts`) plus the four variables of §3.5; nothing else of the admin's environment passes.
+  (`src/core/scanner-env.ts`) plus the five variables of §3.5; nothing else of the admin's environment passes.
 - G-12. A lock or a run left `queued` / `running` by a stopped service is cleared at the next start, and the run is
   marked `failed` with reason `admin_restarted`.
 
@@ -196,8 +196,12 @@ file is written with mode 0600 and every directory with 0700. `/state` is never 
   the URL through the CLI's own `resolveRepoTarget` / `buildCloneInvocation` (`src/core/exec.ts`); the admin has
   no clone code of its own. For a path source, `repo.path` is the `realpath` checked in the wizard.
 - Scope (§5.1, step 3) maps to scanners: code bugs → `semgrep`; leaked secrets → `gitleaks`; used packages →
-  `npm_audit`, `trivy_fs`; infrastructure code → `checkov`, `trivy_config`, `zizmor` (`ALL_SCANNERS`,
-  `src/init/wizard.ts:87`; mock mapping `docs/mocks/admin-ui/app.js:1575-1581`). Defaults come from
+  `npm_audit`, `trivy_fs`, `osv_scanner` (malicious packages in lockfiles); infrastructure code → `checkov`,
+  `trivy_config`, `zizmor`, `install_guard` (CI installs without safe-chain) (`SCOPE_SCANNERS`,
+  `src/admin/projects.ts`; `ALL_SCANNERS`, `src/init/wizard.ts`; mock mapping `docs/mocks/admin-ui/app.js:1575-1581`,
+  which still shows the first seven). `osv_scanner` and `install_guard` were added on 2026-12-09
+  (ADR-0001 Amendment 1); a project yaml without their keys runs them whenever one of its repo-reading scanners is
+  on. Defaults come from
   `recommendScanners` (`src/init/wizard.ts:76`) over `detectProject` (`src/init/wizard.ts:35`).
 - `notify.github_issue.enabled: false` is always written explicitly (the schema default is `true`,
   `src/config/schema.ts:174`).
@@ -232,11 +236,16 @@ Whether every scanner of a run ran ("partial") is not a `RunState`; it is derive
    `spawn('node', ['/app/dist/cli.js', 'run', '--config', '/state/admin/projects/<id>.yaml', '--profile',
    'p-<id>', '--exit-zero-on-findings'], { env, stdio: ['ignore', 'ignore', 'pipe'] })` where
    `env = buildScannerEnv(process.env, scratch, { SECSCAN_STATE_DIR: '/state', SECSCAN_OUT_DIR:
-   '/scan-out/admin/<id>/<runId>', NO_COLOR: '1', TRIVY_CACHE_DIR })` (`src/core/scanner-env.ts`). The child gets the
+   '/scan-out/admin/<id>/<runId>', NO_COLOR: '1', TRIVY_CACHE_DIR, OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY })`
+   (`src/core/scanner-env.ts`). The child gets the
    allowlist (`PATH`, locale, proxy and CA variables) and nothing else of the admin's environment (G-11).
    `TRIVY_CACHE_DIR` is the admin's own value (compose: `/trivy-cache`, a volume of the admin only) or else
    `/state/admin/trivy-cache`; the dir is created and kept after the run, so trivy's DB (about 1.8 GB) never lands on
    the 2g `/tmp` tmpfs and is not downloaded again by the next run.
+   `OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY` is the admin's own value (compose: `/osv-cache`, a volume) or else
+   `/state/admin/osv-cache`; the dir is created and kept after the run, so osv-scanner's offline DBs (one per
+   ecosystem the lockfiles use; npm+PyPI about 250 MB) never land on the 2g `/tmp` tmpfs and are not downloaded
+   again by the next run (ADR-0010 Amendment 3). None of the five variables is a credential.
 4. stderr is read in memory only to pick a reason from the fixed table (for example a line from the clone step →
    `clone_failed`) and is then discarded; no line of it is written to disk, the audit record or the API (G-10).
    Exit code `0` or `1` = `done` / `ok`; `2` = `failed` (`src/cli.ts:37-39`) with the reason from the table, or
@@ -464,7 +473,7 @@ networks:
 - Results: severity and new/existing counts from a fixture store; the Japanese `problems` text never reaches the
   API; two projects with the same finding id stay apart.
 - Launcher (with a stub CLI): the lock prevents a second run; exit codes 0/1/2 map to done/done/failed; the child
-  env is exactly the allowlist of `buildScannerEnv` plus the four variables (a variable set in the admin's env,
+  env is exactly the allowlist of `buildScannerEnv` plus the five variables (a variable set in the admin's env,
   such as `SECPATROL_TEST_SECRET`, is absent); `SECSCAN_OUT_DIR` is `/scan-out/admin/<id>/<runId>`; two projects
   started at the same time each write only their own out dir and `/state/p-<id>/`; no stderr text appears in any
   file under `/state/admin/` or in the API; a path source moved outside the root after creation fails with
@@ -617,7 +626,8 @@ A unit test asserts that both answers carry equal `coverage` for the same store.
 type ScannerRowState = 'ran' | 'partial' | 'skipped' | 'failed' | 'disabled' | 'not_implemented' | 'no_record';
 type ScannerRowReason = ReasonCategory /* ADR-0008, src/core/history.ts:22 */ | 'no_lockfile' | 'no_git' | 'not_checked';
 interface ScannerRow {
-  id: ScannerChoice;          // npm_audit, semgrep, gitleaks, trivy_fs, zizmor, checkov, trivy_config
+  id: ScannerChoice;          // npm_audit, semgrep, gitleaks, trivy_fs, zizmor, checkov, trivy_config,
+                              // osv_scanner, install_guard (2026-12-09)
   scope: ScopeId;             // the scope row it belongs to (SCOPE_SCANNERS, src/admin/projects.ts:25)
   state: ScannerRowState;
   reason: ScannerRowReason | null;   // set for skipped, failed and disabled; null otherwise
@@ -909,7 +919,7 @@ check that passes.
 |---|---|
 | `easy.plan.codeBugsHelp` | SQL インジェクションや危ないファイルの扱いなど。 |
 | `easy.plan.leaksHelp` | 過去のコミットも含めて探します。 |
-| `easy.plan.infraCodeHelp` | Terraform・Docker・CI のワークフローがあれば検査します。 |
+| `easy.plan.infraCodeHelp` | Terraform・Docker・CI のワークフローがあれば検査します。CI が部品を safe-chain を通して入れているかも見ます。 |
 | `excl.title` | 検査結果から除外するフォルダ |
 | `excl.help` | ここに書いたフォルダの検出結果は、未解決の数にも通知にも入りません。報告には件数つきで残ります。試験用のデータ・教材・ほかの人のコードを取り込んだフォルダに使います。 |
 | `excl.glob` | フォルダの指定（glob） |
@@ -1208,6 +1218,8 @@ findings are loaded for a newer report. The chip text is `admin.scanner.<scanner
 | `admin.scanner.trivy_config` | Config file check (trivy) | 設定ファイルの検査（trivy） |
 | `admin.scanner.checkov` | Infrastructure code check (checkov) | インフラのコードの検査（checkov） |
 | `admin.scanner.zizmor` | GitHub Actions check (zizmor) | GitHub Actions の設定の検査（zizmor） |
+| `admin.scanner.osv_scanner` | Malicious package check (osv-scanner) | 悪性の部品の検査（osv-scanner） |
+| `admin.scanner.install_guard` | CI install guard check (install_guard) | CI の install の守りの検査（install_guard） |
 
 The same names are used in the checks table of §10.1.
 

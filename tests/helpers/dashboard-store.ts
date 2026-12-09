@@ -8,10 +8,13 @@ import { parseRemediations } from '../../src/core/remediation.js';
 import { runScan, type ScanExecutor, type ScannerId, type RunScanResult } from '../../src/core/pipeline.js';
 import { finalizeRun } from '../../src/core/annotate.js';
 import { createStore } from '../../src/core/store.js';
+import { ALL_SCANNERS } from '../../src/init/wizard.js';
 import { loadFixture } from './fixtures.js';
 
 const ALL: ScannerId[] = [
   'semgrep', 'gitleaks', 'trivy_fs', 'npm_audit', 'zizmor', 'checkov', 'trivy_config',
+  'osv_scanner',
+  'install_guard',
   'terraformer', 'prowler', 'zap', 'nuclei', 'strix', 'hexstrike',
 ];
 
@@ -93,6 +96,14 @@ export async function runInto(o: RunIntoOptions): Promise<RunScanResult> {
 
 export const REPO_SCANNERS: ScannerId[] = ['semgrep', 'gitleaks', 'trivy_fs', 'npm_audit', 'zizmor', 'checkov', 'trivy_config'];
 
+/**
+ * Every scanner an admin project can choose (the wizard's list): a project made with all four scope rows lists
+ * them all, so a report meant as "every check of that project ran" must have them all on. Taken from the
+ * product's list, so a new scanner added there shows up here (and is skipped by repoExecutor until it is given
+ * an output below, which keeps such a report from reading "complete").
+ */
+export const ADMIN_SCANNERS: ScannerId[] = [...ALL_SCANNERS];
+
 /** Repo-scanner executor from the real fixtures; `fail` / `skip` turn scanners off for one run. */
 export function repoExecutor(opts: { fail?: ScannerId[]; skip?: ScannerId[]; failReason?: string } = {}): ScanExecutor {
   const raw: Partial<Record<ScannerId, string>> = {
@@ -103,6 +114,9 @@ export function repoExecutor(opts: { fail?: ScannerId[]; skip?: ScannerId[]; fai
     zizmor: loadFixture('zizmor/zizmor.json'),
     checkov: loadFixture('checkov/checkov.json'),
     trivy_config: loadFixture('trivy/trivy-config.json'),
+    // Clean runs (no known malicious package, every install guarded): the outputs those checks write then.
+    osv_scanner: '{"results":[]}',
+    install_guard: '{"findings":[]}',
   };
   return {
     async run(scanner) {
